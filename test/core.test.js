@@ -53,3 +53,9 @@ test('nakon isteka vremena veza se oporavi', async () => {
 test('prekid veze odmah zaustavlja čekanje', async () => {
   const c = scripted({ ATRV: 'HANG' }); const p = c.voltage(); setTimeout(() => c.abort(), 10); await a.rejects(p, /prekinuta/); await a.rejects(c.voltage(), /prekinuta/);
 });
+test('kopija kodiranja samo čita i podnosi module bez kodiranja', async () => {
+  const { c, sent } = await car(); const n = sent.length, t = await c.coding(M('tabla'));
+  a.equal(t.code, '00070E151C232A31383F'); a.equal(t.sw, '0001'); a.equal((await c.coding(M('elektrika'))).code.length, 60);
+  a.equal((await c.coding(M('motor'))).code, ''); await a.rejects(c.coding(M('mjenjac')), e => e.code === 'NODATA');
+  a.ok(sent.slice(n).filter(x => x && !x.startsWith('AT')).every(x => x.startsWith('22')));
+});

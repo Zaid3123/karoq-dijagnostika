@@ -184,7 +184,14 @@
       return set;
     }
     async pid(d) { const p = await this.request(ENGINE, '01' + hex([d.pid])); if (p[1] !== d.pid || p.length < 2 + d.len) throw new CarError('Neočekivan odgovor', 'FORMAT'); return d.f(p.slice(2)); }
-    async did(id) { return (await this.request(ENGINE, '22' + id)).slice(3); }
+    async did(id, m = ENGINE) { return (await this.request(m, '22' + id)).slice(3); }
+    // Samo čitanje: broj dijela, verzija softvera i trenutno kodiranje (rezervna kopija).
+    async coding(m) {
+      const get = async id => { try { return await this.did(id, m); } catch (e) { if (['LINK', 'BUS', 'NODATA', 'TIMEOUT', 'FRAME'].includes(e.code)) throw e; return null; } };
+      const txt = b => b ? String.fromCharCode(...b.filter(x => x >= 32 && x < 127)).trim() : '';
+      const part = txt(await get('F187')), sw = txt(await get('F189')), code = await get('0600');
+      return { part, sw, code: code ? hex(code) : '' };
+    }
     async dtcs(m) { return parseDtcs(await this.request(m, '1902AE')); }
     async clear(m) {
       if (m.ro) throw new CarError('U ovom modulu program greške samo čita.', 'GUARD');

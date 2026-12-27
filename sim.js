@@ -25,6 +25,9 @@
       if (h === '1902AE') return [0x59, 2, 0xFF, ...(dtc[tx] || []).flat()];
       if (h === '14FFFFFF') { dtc[tx] = []; return [0x54]; }
       if (h === '1003') return [0x50, 3, 0, 50, 1, 244];
+      if (h === '22F187') return [0x62, 0xF1, 0x87, ...[...'SIM' + tx + '00000'].map(c => c.charCodeAt(0))];
+      if (h === '22F189') return [0x62, 0xF1, 0x89, ...[...'0001'].map(c => c.charCodeAt(0))];
+      if (h === '220600' && ['714', '70E', '710'].includes(tx)) return [0x62, 6, 0, ...Array.from({ length: tx === '70E' ? 30 : 10 }, (_, i) => (i * 7) & 255)];
       if (b[0] === 0x22 && h.slice(2) === '208B') return [0x62, 0x20, 0x8B, 4, 0x4C];
       if (b[0] === 0x22 && h.slice(2) === '208C') return [0x62, 0x20, 0x8C, 3, 0xF2];
       return no(b[0] === 0x22 ? 0x31 : 0x11);
