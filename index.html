@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="bs"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Karoq dijagnostika</title>
+<meta name="claude:search" content="Car diagnostics app for a Skoda Karoq, in Bosnian. It connects to a Bluetooth OBD adapter or a built-in simulator, reads and clears fault codes, shows live engine data and keeps a history. Cobalt blue screen with a drawn car whose modules light up. Also: OBD2 scanner, OBDeleven-style tool.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0f14);--ink:light-dark(#11141c,#f2f4f8);--mut:light-dark(#5a6070,#a3aabb);--line:light-dark(#dfe2ea,#2a2f3c);--soft:light-dark(#f2f3f7,#181c26);--blue:#1746d1;--link:light-dark(#1746d1,#8fabff);--yel:#ffd60a;--red:light-dark(#c4161c,#ff7a75)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+.in{max-width:860px;margin:auto;padding-inline:18px}
+header{background:var(--blue);color:#fff;padding:22px 0 20px}
+h1{font-size:32px;line-height:1.05;margin:0;font-weight:700}h2{font-size:22px;line-height:1.2;margin:0}h3{font-size:17px;margin:0}p{margin:0}
+#car{display:block;width:100%;max-width:560px;margin:10px auto 6px}
+#stat{font-size:17px;font-weight:600}#sub{opacity:.88;font-size:15px;overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+button{font:inherit;font-weight:650;min-height:46px;padding:9px 18px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.go{background:var(--yel);border-color:var(--yel);color:#11141c}button:disabled{opacity:.5;cursor:default}
+header button:not(.go){background:transparent;border-color:#ffffff90;color:#fff}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--yel);outline-offset:2px;box-shadow:0 0 0 2px #11141c}
+main section{padding:24px 0}
+#msg{background:var(--soft);border-bottom:1px solid var(--line);padding:12px 0}#msg.bad{color:var(--red);font-weight:600}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
+.mut{color:var(--mut);font-size:15px}
+.mod{border-top:1px solid var(--line);padding:14px 0}.mod>div:first-child{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.bad{color:var(--red)}.dtc{margin-top:10px;padding:12px 14px;background:var(--soft);border-radius:10px}.dtc b{font-size:19px;margin-right:8px}
+.dtc span{font-size:14px;white-space:nowrap}
+#gauges{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}.g{background:var(--soft);border-radius:12px;padding:14px}.g strong{display:block;font-size:clamp(34px,11vw,60px);line-height:1.1;font-variant-numeric:tabular-nums}
+.v{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:10px;align-items:center;border-top:1px solid var(--line);padding:10px 0}.v strong{font-size:20px;font-variant-numeric:tabular-nums;text-align:right;min-width:92px}.v small{font-size:13px;color:var(--mut);display:block}.v svg{width:100%;height:30px}
+label.f{display:grid;grid-template-columns:26px 1fr;gap:12px;border-top:1px solid var(--line);padding:13px 0;cursor:pointer}input[type=checkbox]{width:24px;height:24px;margin:0;accent-color:var(--blue)}
+details{border-top:1px solid var(--line);padding:12px 0}summary{cursor:pointer;min-height:28px}
+textarea{width:100%;height:220px;font:13px/1.45 ui-monospace,Menlo,monospace;background:var(--soft);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:10px}
+nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}nav div{display:grid;grid-template-columns:repeat(4,1fr);max-width:860px;margin:auto}
+nav button{border:0;border-radius:0;border-top:4px solid transparent;font-size:15px;padding:12px 2px;min-height:58px;background:none}nav [aria-selected=true]{border-top-color:var(--link);color:var(--link)}
+dialog{border:0;border-radius:16px;padding:22px;width:min(420px,calc(100vw - 32px));background:var(--bg);color:var(--ink)}dialog::backdrop{background:#0009}dialog p{margin-top:10px}
+</style></head><body>
+<header><div class="in">
+<h1>Karoq dijagnostika</h1>
+<svg id="car" viewBox="0 0 560 232" role="img" aria-label="Crtež auta s tačkama za module"><ellipse cx="282" cy="207" rx="248" ry="11" fill="#0d2f9a"/>
+<path d="M34 176c-7-18-6-41 3-58 4-9 16-13 32-17l62-14c26-24 53-42 80-49 44-10 120-10 164-2 32 7 62 28 84 51 23 4 44 10 55 20 12 12 17 40 13 62-1 9-7 14-17 14H60c-14 0-22-1-26-7z" fill="#f4f6fb"/>
+<path d="M34 176c-4-10-5-21-4-32h498c0 9-1 17-2 25-1 9-7 14-17 14H60c-14 0-22-1-26-7z" fill="#c9d2ec"/>
+<path d="M153 88c21-19 41-32 63-38 17-4 38-6 58-7v46zM286 43c28 0 57 1 77 5 14 3 27 9 39 18l-8 23H286z" fill="#16255c"/><path d="M412 73c9 6 17 12 24 18h-31z" fill="#16255c"/>
+<path d="M280 43v136M404 92c-4 30-10 52-18 70" stroke="#a7b3d8" stroke-width="2.5" fill="none"/><path d="M226 38c44-7 96-7 142 0" stroke="#7f8db8" stroke-width="5" fill="none"/>
+<path d="M36 119c14-9 34-11 52-9-6 12-26 18-52 17z" fill="#ffd60a"/><path d="M524 110c-14-4-28-3-40 1 6 11 24 15 45 13z" fill="#d2232a"/><path d="M296 106h24M414 104h22" stroke="#7f8db8" stroke-width="5" stroke-linecap="round"/>
+<path d="M72 184a50 50 0 0 1 100 0zM392 184a50 50 0 0 1 100 0z" fill="#11141c"/><g fill="#11141c"><circle cx="122" cy="178" r="38"/><circle cx="442" cy="178" r="38"/></g><g fill="#dfe5f5"><circle cx="122" cy="178" r="24"/><circle cx="442" cy="178" r="24"/></g><path d="M122 156v44M100 178h44M442 156v44M420 178h44" stroke="#5b678c" stroke-width="6"/><g fill="#11141c"><circle cx="122" cy="178" r="6"/><circle cx="442" cy="178" r="6"/></g><g id="dots"></g></svg>
+<div aria-live="polite"><p id="stat">Nije povezano</p><p id="sub">Poveži adapter ili isprobaj simulator.</p></div>
+<div class="row"><button class="go" id="bBle">Poveži adapter</button><button id="bSim">Pokreni simulator</button><button id="bEng" hidden>Upali motor</button><button id="bOff" hidden>Prekini vezu</button></div>
+</div></header>
+<div id="msg" role="status" hidden><p class="in"></p></div>
+<main class="in">
+<section id="t0"><div class="head"><h2>Greške u modulima</h2><button class="go" id="bScan">Pročitaj greške</button></div><div id="mods"></div></section>
+<section id="t1" hidden><div class="head"><h2>Podaci uživo</h2><button class="go" id="bLive">Pokreni</button></div><div id="gauges"></div><div id="vals"></div>
+<div class="head" style="margin-top:28px"><h2>DPF filter (probno)</h2><button id="bDpf">Pročitaj čađ</button></div><p class="mut">Adrese nisu zvanične i razlikuju se od motora do motora. Dok ih ne uporedimo na tvom autu, ne donosi odluke na osnovu ovih brojeva.</p><div id="dpf"></div></section>
+<section id="t2" hidden><h2>Moje funkcije</h2><p class="mut" style="margin:8px 0 14px">Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje bude provjereno na tvom Karoqu.</p><div id="wish"></div><div class="row"><button class="go" id="bWish">Kopiraj moj izbor</button></div></section>
+<section id="t3" hidden><div class="head"><h2>Historija</h2><button id="bHist">Obriši historiju</button></div><div id="hist"></div>
+<details><summary><b>Tehnički zapis</b></summary><p class="mut">Ako nešto ne radi, kopiraj ovo i pošalji. Zapis može sadržavati broj šasije.</p><div class="row"><button id="bLog">Kopiraj zapis</button></div><textarea id="log" readonly aria-label="Tehnički zapis"></textarea></details></section>
+</main>
+<nav><div role="tablist"><button role="tab" id="n0">Greške</button><button role="tab" id="n1">Uživo</button><button role="tab" id="n2">Funkcije</button><button role="tab" id="n3">Historija</button></div></nav>
+<dialog id="dlg" aria-labelledby="dT"><h2 id="dT"></h2><p id="dP"></p><div class="row"><button class="go" id="dY"></button><button id="dN">Odustani</button></div></dialog>
+<script src="core.js"></script><script src="sim.js"></script><script src="ble.js"></script><script src="app.js"></script>
+</body></html>
