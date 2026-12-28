@@ -67,7 +67,6 @@ test('Golf 5: stariji protokol, greške, podaci i brisanje', async () => {
   a.deepEqual((await c.dtcs(GM)).map(d => d.code), ['P0401', 'P0299']);
   l.state.engine = true; await a.rejects(c.clear(GM), /Ugasi motor/); a.ok(!sent.includes('04'));
   l.state.engine = false; await c.clear(GM); a.deepEqual(await c.dtcs(GM), []);
-  await a.rejects(c.dtcs(G.modules.find(m => m.id === 'airbag')), e => e.code === 'NA');
   a.ok(sent.every(x => x === '' || /^(AT|01|03|04|07|0902)/.test(x)));
 });
 test('Golf 5: isto radi i ako motor koristi CAN, uz višedijelni odgovor', async () => {
@@ -81,4 +80,44 @@ test('Golf 5: više redova grešaka, oštećen red i ugašen kontakt', async () 
   a.throws(() => K.parseLegacy('87F11043040102990000FF'), /Oštećen/);
   await a.rejects(scripted({ '03': 'SEARCHING...\rUNABLE TO CONNECT' }, G).dtcs(GM), /kontakt/);
   a.throws(() => K.guard('04', GM, false)); a.throws(() => K.guard('04', K.MODULES[0], true));
+});
+const gm = id => G.modules.find(m => m.id === id);
+const golf = async () => { const l = K.SimLink(G, 0), sent = [], w = l.write; l.write = x => { sent.push(x.trim()); return w(x); }; const c = new K.Car(l, null, G); await c.init(); return { l, c, sent }; };
+test('Golf 5: gateway daje listu ugrađenih modula', async () => {
+  const { c, l } = await golf(), m = await c.installed(); a.equal(m.size, 17); a.equal(m.get('09'), 0x20); a.equal(m.has('77'), false); a.equal(l.tp.ch, null);
+});
+test('Golf 5: greške svih modula, pa povratak na motor', async () => {
+  const { c, l } = await golf(), d = await c.dtcs(gm('komfor'));
+  a.deepEqual(d.map(x => [x.code, x.state]), [['01331', 'aktivna'], ['01336', 'memorisana']]); a.match(d[0].text, /vozačevih/);
+  a.equal((await c.dtcs(gm('elektrika')))[0].code, '00668'); a.deepEqual(await c.dtcs(gm('radio')), []);
+  await a.rejects(c.dtcs(gm('telefon')), e => e.code === 'NODATA'); a.equal(l.tp.ch, null);
+  a.equal((await c.dtcs(GM)).length, 2); a.equal((await c.dtcs(gm('airbag'))).length, 1);
+});
+test('Golf 5: ponovljeni i izgubljeni okviri, provjera veze i modul koji traži vrijeme', async () => {
+  for (const set of [{ dup: true }, { test: true }, { pending: 5 }, { lose: 1 }, { dup: true, test: true, pending: 3 }]) {
+    const { c, l } = await golf(); Object.assign(l.tp, set); a.equal((await c.installed()).size, 17, JSON.stringify(set));
+    Object.assign(l.tp, set); a.equal((await c.dtcs(gm('komfor'))).length, 2, JSON.stringify(set)); a.equal((await c.coding(gm('elektrika'))).code.length, 34, JSON.stringify(set));
+  }
+  const { c, l } = await golf(); l.tp.pending = 999; await a.rejects(c.dtcs(gm('tabla')), /na vrijeme/); a.equal(l.tp.ch, null);
+});
+test('Golf 5: adapter bez korisničkog protokola koristi rezervni način', async () => { const { c, l, sent } = await golf(); l.state.noTp = true; a.equal((await c.dtcs(gm('komfor'))).length, 2); a.ok(sent.includes('ATV1') && sent.includes('ATCFC0')); });
+test('Golf 5: brisanje u modulima uz iste provjere', async () => {
+  const { c, l, sent } = await golf(), del = () => sent.filter(x => /14FF00$/.test(x)).length;
+  l.state.engine = true; await a.rejects(c.clear(gm('komfor')), /Ugasi motor/); a.equal(del(), 0); l.state.engine = false;
+  for (const m of G.modules.filter(m => m.ro)) await a.rejects(c.clear(m), /samo čita/); a.equal(del(), 0);
+  l.tp.dup = true; await c.clear(gm('komfor')); a.equal(del(), 1); a.deepEqual(await c.dtcs(gm('komfor')), []); a.equal((await c.dtcs(gm('elektrika'))).length, 1);
+});
+test('Golf 5: kratko i dugo kodiranje', async () => {
+  const { c } = await golf(), k = await c.coding(gm('komfor')); a.equal(k.part, '1K0SIMUL21'); a.equal(k.sw, '0101'); a.equal(k.code, '00033'); a.equal((await c.coding(gm('elektrika'))).code.slice(0, 6), '000912');
+});
+test('Golf 5: zaštita propušta samo čitanje', () => {
+  const m = gm('komfor'), ab = gm('airbag');
+  for (const x of ['1000021089', '1F00041802FF00', 'A3', 'A8', 'B5', '20C00010000301']) K.guard(x, m, false);
+  for (const x of ['10032712', '1000033B9A00', '1000022711', '10000331B800', '1000021085', '100003A89B00', '2000021A9B', '1000021A9B00', '1000031A9B', '10000314FF00', 'A10F00FF00FF', '1802FF00', '03']) a.throws(() => K.guard(x, m, false), /dozvoljena/, x);
+  K.guard('10000314FF00', m, true); a.throws(() => K.guard('10000314FF00', ab, true)); a.throws(() => K.guard('A3', K.MODULES[0], true));
+});
+test('VAG kodovi i P oznake', () => {
+  const f = v => K.parseVagDtcs([0x58, 1, v >> 8, v & 255, 0x60])[0].code;
+  a.deepEqual([16684, 17536, 18434, 19560, 1336, 65535].map(f), ['16684 / P0300', '17536 / P1128', '18434 / P2002', '19560 / P3104', '01336', '65535']);
+  a.throws(() => K.parseVagDtcs([0x58, 2, 1, 2, 3]), /Neočekivan/);
 });

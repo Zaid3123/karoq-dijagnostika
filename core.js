@@ -21,11 +21,14 @@
     { id: 'kamera', n: 'A5', name: 'Prednja kamera', tx: '74F', rx: '7B9', ro: true }
   ];
   const ENGINE = MODULES[0];
-  // Golf 5 (PQ35): preko standardnog OBD2 se čita samo motor. Ostali moduli koriste stariji VW protokol (TP2.0), koji još nije podržan.
+  // Golf 5 (PQ35): motor preko standardnog OBD2, ostali moduli preko VW TP2.0 / KWP2000. addr je logička adresa;
+  // tačnu listu ugrađenih modula i adresa daje gateway iz samog auta.
   const GOLF_MODULES = [
     { id: 'motor', n: '01', name: 'Motor', obd: true },
-    ...[['kocnice', '03', 'Kočnice (ABS/ESP)'], ['klima', '08', 'Klima'], ['elektrika', '09', 'Centralna elektrika'], ['airbag', '15', 'Airbag'], ['tabla', '17', 'Instrument tabla'],
-      ['gateway', '19', 'Gateway'], ['servo', '44', 'Servo volan'], ['komfor', '46', 'Komfor modul'], ['radio', '56', 'Radio'], ['parking', '76', 'Parking senzori']].map(([id, n, name]) => ({ id, n, name, na: true, ro: true }))
+    ...[['mjenjac', '02', 'Automatski mjenjač', 0x02], ['kocnice', '03', 'Kočnice (ABS/ESP)', 0x03, 1], ['klima', '08', 'Klima', 0x2C], ['elektrika', '09', 'Centralna elektrika', 0x20], ['airbag', '15', 'Airbag', 0x05, 1],
+      ['stub', '16', 'Stub volana', 0x2A, 1], ['tabla', '17', 'Instrument tabla', 0x07], ['gateway', '19', 'Gateway', 0x1F], ['imobilajzer', '25', 'Imobilajzer', 0x14, 1], ['vrata1', '42', 'Vozačeva vrata', 0x22], ['servo', '44', 'Servo volan', 0x09, 1],
+      ['komfor', '46', 'Komfor modul', 0x21], ['vrata2', '52', 'Suvozačeva vrata', 0x23], ['svjetla', '55', 'Visina svjetala', 0x06], ['radio', '56', 'Radio', 0x52], ['vrata3', '62', 'Zadnja lijeva vrata', 0x24], ['vrata4', '72', 'Zadnja desna vrata', 0x25],
+      ['parking', '76', 'Parking senzori', 0x2D], ['telefon', '77', 'Telefon', 0x5A]].map(([id, n, name, addr, ro]) => ({ id, n, name, addr, ro: !!ro, tp: true }))
   ];
   const CARS = {
     karoq: { id: 'karoq', name: 'Škoda Karoq', info: '2018, 1.6 TDI', wmi: 'TMB', obd: false, modules: MODULES },
@@ -72,14 +75,30 @@
     '78': 'modul još obrađuje zahtjev', '7E': 'nije dozvoljeno u ovoj sesiji', '7F': 'nije dozvoljeno u ovoj sesiji'
   };
 
+  // VW-ovi petocifreni kodovi u modulima bez OBD2 oznake
+  const VAG_TEXT = {
+    283: 'ABS senzor, prednji lijevi točak', 285: 'ABS senzor, prednji desni točak', 287: 'ABS senzor, zadnji desni točak', 290: 'ABS senzor, zadnji lijevi točak', 446: 'Funkcija ograničena zbog niskog napona', 526: 'Prekidač stop svjetla',
+    532: 'Napon napajanja izvan opsega', 588: 'Vozačev airbag, strujni krug', 589: 'Suvozačev airbag, strujni krug', 668: 'Napon na stezaljci 30 izvan opsega', 778: 'Senzor ugla volana', 1042: 'Modul nije kodiran', 1044: 'Modul je pogrešno kodiran',
+    1299: 'Nema veze s gateway modulom', 1304: 'Nema veze s radijem', 1309: 'Nema veze sa servo volanom', 1312: 'Greška na pogonskoj CAN mreži', 1314: 'Modul motora: nema veze ili ima grešku', 1316: 'Nema veze s ABS modulom', 1317: 'Nema veze s instrument tablom',
+    1320: 'Nema veze s klimom', 1321: 'Nema veze s airbag modulom', 1330: 'Komfor modul', 1331: 'Modul vozačevih vrata', 1332: 'Modul suvozačevih vrata', 1333: 'Modul zadnjih lijevih vrata', 1334: 'Modul zadnjih desnih vrata', 1336: 'Greška na komfor CAN mreži', 65535: 'Kvar u samom modulu'
+  };
+
   class CarError extends Error { constructor(m, code) { super(m); this.code = code; } }
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const hex = b => b.map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
 
   // Jedina vrata prema autu. Sve što nije na listi se ne šalje.
-  const AT_OK = /^AT(Z|E0|L0|S0|H1|SP[06]|DPN|AT1|ST[0-9A-F]{2}|CAF1|RV|I|SH[0-9A-F]{3}|CRA[0-9A-F]{3}|FCSH[0-9A-F]{3}|FCSD300000|FCSM1)$/;
+  const AT_OK = /^AT(Z|E0|L0|S0|H1|SP[06B]|PBC001|V1|CAF0|CFC0|AT0|DPN|AT1|ST[0-9A-F]{2}|CAF1|RV|I|SH[0-9A-F]{3}|CRA[0-9A-F]{3}|FCSH[0-9A-F]{3}|FCSD300000|FCSM1)$/;
   const READ_OK = /^(03|07|01[0-9A-F]{2}|0902|1902AE|22[0-9A-F]{4})$/;
+  // TP2.0: otvaranje kanala, parametri, potvrde i zatvaranje, te poruke koje samo čitaju.
+  const TP_OK = /^([0-9A-F]{2}C00010000301|A[01]0F8AFF4AFF|A3|A8|B[0-9A-F])$/, KWP_OK = /^(1089|1A9[ABF]|1802FF00)$/;
   function guard(cmd, mod, clear) {
+    if (mod && mod.tp) {
+      if (AT_OK.test(cmd) || TP_OK.test(cmd)) return;
+      const m = /^1[0-9A-F]00([0-9A-F]{2})((?:[0-9A-F]{2})+)$/.exec(cmd);
+      if (m && parseInt(m[1], 16) === m[2].length / 2 && (KWP_OK.test(m[2]) || (clear && !mod.ro && m[2] === '14FF00'))) return;
+      throw new CarError('Naredba nije dozvoljena: ' + cmd, 'GUARD');
+    }
     if (AT_OK.test(cmd) || READ_OK.test(cmd)) return;
     if (clear && mod && !mod.ro && (cmd === '14FFFFFF' || cmd === '1003')) return;
     if (clear && mod && mod.obd && !mod.ro && cmd === '04') return;
@@ -118,6 +137,30 @@
     }
     return out;
   }
+  // 58, broj, pa po 3 bajta: kod (2) i status. Bit 6 statusa znači da je greška prisutna sada.
+  function parseVagDtcs(p) {
+    if (p[0] !== 0x58 || p.length < 2 || p.length < 2 + p[1] * 3) throw new CarError('Neočekivan odgovor s greškama', 'FORMAT');
+    const r = [];
+    for (let i = 0; i < p[1]; i++) {
+      const [h, l, st] = p.slice(2 + i * 3), v = h * 256 + l;
+      const P = v >= 16384 && v < 17384 ? v - 16384 : v >= 17408 && v < 18408 ? v - 16408 : v >= 18432 && v < 19432 ? v - 16432 : v >= 19456 && v < 20456 ? v - 16456 : null;
+      const pc = P === null ? '' : 'P' + String(P).padStart(4, '0');
+      r.push({ code: String(v).padStart(5, '0') + (pc && ' / ' + pc), sub: hex([st]), status: st, state: st & 0x40 ? 'aktivna' : 'memorisana', text: DTC_TEXT[pc] || VAG_TEXT[v] || '' });
+    }
+    return r;
+  }
+  // 5A 9F, dužina, pa po 4 bajta: broj modula, adresa, -, status (0 = nije ugrađen).
+  function parseInstalled(p) {
+    const m = new Map(), end = Math.min(p.length, 2 + p[2]);
+    if (p[0] !== 0x5A || p[1] !== 0x9F || p[2] < 5) throw new CarError('Neočekivana lista modula', 'FORMAT');
+    for (let i = 3; i + 3 < end; i += 4) if (p[i + 3] && p[i + 1] !== 0x13) m.set(hex([p[i]]), p[i + 1]);
+    return m;
+  }
+  // Svi okviri jednog CAN ID-a, bez ISO-TP slaganja.
+  function rawFrames(text, id) {
+    return text.split(/[\r\n]+/).map(x => x.replace(/\s/g, '').toUpperCase()).filter(x => /^[0-9A-F]+$/.test(x) && x.length % 2 && x.slice(0, 3) === id && x.length > 3).map(x => x.slice(3).match(/../g).map(y => parseInt(y, 16)));
+  }
+
   function parseObdDtcs(list, can, state) {
     const r = [];
     for (const p of list) for (let i = can ? 2 : 1; i + 1 < p.length; i += 2) {
@@ -174,7 +217,7 @@
     async _select(m) {
       if (this.mod === m) return;
       this.mod = null;
-      if (m.na) throw new CarError('Ovaj modul još nije podržan', 'NA');
+      if (this.tpOn) await this._setup(); // poslije TP2.0 adapter vraćamo u obični način rada
       if (m.obd) { this.mod = m; return; } // standardna OBD2 adresa ostaje kakva je poslije pokretanja
       for (const c of ['ATSH' + m.tx, 'ATCRA' + m.rx, 'ATFCSH' + m.tx, 'ATFCSD300000', 'ATFCSM1']) await this._at(c);
       this.mod = m;
@@ -199,12 +242,97 @@
     }
     request0(m) { return this.run(() => this._req(m, '04', true)); }
     request(m, h) { return this.run(() => this._req(m, h)); }
-    init() {
+    async _setup() {
+      const id = await this._cmd('ATZ', 6000); this.tpOn = false; this.mod = null;
+      for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH1', this.car.obd ? 'ATSP0' : 'ATSP6', 'ATAT1', 'ATST64', 'ATCAF1']) await this._at(c);
+      return (id.match(/(ELM|STN|OBD)[^\r\n]*/) || ['nepoznat adapter'])[0].trim();
+    }
+    async _tpSetup() {
+      if (this.tpOn) return;
+      this.tpOn = true;
+      try { await this._at('ATPBC001'); await this._at('ATSPB'); } // 11-bitni CAN, 500 kbit/s, promjenjiva dužina, bez formatiranja
+      catch (e) { if (e.code !== 'ADAPTER') throw e; for (const c of ['ATSP6', 'ATV1', 'ATCFC0']) await this._at(c); }
+      for (const c of ['ATCAF0', 'ATAT0', 'ATST0F']) await this._at(c);
+    }
+    async _tpSend(h, id, clear) {
+      const t = await this._cmd(h, 5000, clear);
+      if (/CAN ERROR|UNABLE|BUS|LV RESET|ACT ALERT/.test(t)) throw new CarError('Nema veze s autom. Je li kontakt uključen?', 'BUS');
+      if (t.includes('?')) throw new CarError('Adapter ne podržava ovaj protokol', 'ADAPTER');
+      return rawFrames(t, id); // BUFFER FULL i slično: modul ponavlja ono što nije potvrđeno
+    }
+    // Otvori kanal prema modulu, izvrši fn(ask) i uvijek zatvori kanal.
+    async _tp(m, fn) {
+      if (this.mod && this.mod !== m) this.mod = null;
+      await this._tpSetup(); this.mod = m;
+      let open = false;
+      try {
+        const a = hex([m.addr]), rx0 = '2' + a;
+        await this._at('ATSH200'); await this._at('ATCRA' + rx0);
+        let s; for (let i = 0; i < 2 && !s; i++) s = (await this._tpSend(a + 'C00010000301', rx0)).find(f => f.length >= 7 && f[1] >= 0xD0 && f[1] <= 0xD8);
+        if (!s) throw new CarError('Modul ne odgovara', 'NODATA');
+        if (s[1] !== 0xD0 || s[3] > 7 || s[5] > 7) throw new CarError('Modul je odbio vezu', 'TP');
+        const st = { rx: (s[3] * 256 + s[2]).toString(16).toUpperCase().padStart(3, '0'), tx: (s[5] * 256 + s[4]).toString(16).toUpperCase().padStart(3, '0'), ts: 0, rs: 0 };
+        await this._at('ATSH' + st.tx); await this._at('ATCRA' + st.rx); open = true;
+        let p; for (let i = 0; i < 2 && !p; i++) p = (await this._tpSend('A00F8AFF4AFF', st.rx)).find(f => f[0] === 0xA1);
+        if (!p) throw new CarError('Modul nije prihvatio vezu', 'TP');
+        return await fn((h, clear) => this._kwp(st, h, clear));
+      } finally {
+        if (open && !this.dead && this.mod === m) { try { await this._cmd('A8', 3000); } catch (e) { /* kanal se zatvara i sam */ } }
+      }
+    }
+    async _kwp(st, h, clear) {
+      const sid = parseInt(h.slice(0, 2), 16), lost = () => new CarError('Izgubljen dio odgovora', 'FRAME');
+      let frames = await this._tpSend('1' + st.ts.toString(16).toUpperCase() + '00' + hex([h.length / 2]) + h, st.rx, clear), acked = false, buf = [], idle = 0;
+      st.ts = (st.ts + 1) & 15;
+      for (let round = 0; round < 80; round++) {
+        let reply = null, msg = null, news = false;
+        for (const f of frames) {
+          const op = f[0] >> 4, seq = f[0] & 15;
+          if (op === 0xB || op === 9) { if (op === 0xB && seq === st.ts) acked = true; }
+          else if (f[0] === 0xA3) reply = reply || 'A10F8AFF4AFF';
+          else if (f[0] === 0xA8 || f[0] === 0xA4) throw new CarError('Modul je prekinuo vezu', 'TP');
+          else if (op <= 3) {
+            if (seq === st.rs) {
+              if (msg) continue; // nova poruka prije potvrde stare: modul će je ponoviti
+              st.rs = (st.rs + 1) & 15; buf.push(...f.slice(1)); news = true;
+              if (op & 1) { msg = buf; buf = []; }
+              if (!(op & 2)) reply = 'B' + st.rs.toString(16).toUpperCase();
+            } else if (((st.rs - seq) & 15) <= 8) { if (!(op & 2)) reply = 'B' + st.rs.toString(16).toUpperCase(); } // ponovljen okvir: samo ponovi potvrdu
+            else throw lost();
+          }
+        }
+        let out = null;
+        if (msg) {
+          const n = (msg[0] * 256 + msg[1]) & 0x7FFF; if (msg.length < 2 + n || !n) throw lost();
+          const p = msg.slice(2, 2 + n);
+          if (p[0] === sid + 0x40 || (p[0] === 0x7F && p[1] === sid && p[2] !== 0x78)) out = p;
+        }
+        if (out) {
+          if (reply) await this._tpSend(reply, st.rx);
+          if (out[0] === 0x7F) { const n = hex([out[2]]); throw new CarError(NRC[n] || 'modul je odbio zahtjev (' + n + ')', n); }
+          return out;
+        }
+        idle = news || msg ? 0 : idle + 1;
+        if (idle > (acked ? 25 : 4)) throw new CarError('Modul nije odgovorio na vrijeme', acked ? '78' : 'TP');
+        frames = await this._tpSend(reply || 'A3', st.rx); // A3 održava vezu i daje modulu priliku da pošalje ostatak
+      }
+      throw lost();
+    }
+    // Čitanje smije ponoviti cijeli postupak; brisanje ne.
+    async _tpRead(m, fn) {
+      for (let i = 0; ; i++) try { return await this._tp(m, fn); } catch (e) { if (i || !['FRAME', 'TP', '78', 'TIMEOUT'].includes(e.code)) throw e; }
+    }
+    // Lista ugrađenih modula iz gatewaya; null ako je gateway ne daje.
+    installed() {
+      const g = this.car.modules.find(m => m.id === 'gateway' && m.tp);
+      if (!g) return Promise.resolve(null);
       return this.run(async () => {
-        const id = await this._cmd('ATZ', 6000);
-        for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH1', this.car.obd ? 'ATSP0' : 'ATSP6', 'ATAT1', 'ATST64', 'ATCAF1']) await this._at(c);
-        return (id.match(/(ELM|STN|OBD)[^\r\n]*/) || ['nepoznat adapter'])[0].trim();
+        try { return parseInstalled(await this._tpRead(g, ask => ask('1A9F'))); }
+        catch (e) { if (['LINK', 'BUS', 'ADAPTER'].includes(e.code)) throw e; return null; }
       });
+    }
+    init() {
+      return this.run(() => this._setup());
     }
     async voltage() { const r = await this.run(() => this._cmd('ATRV')); const v = parseFloat(r); if (!isFinite(v)) throw new CarError('Napon nije pročitan'); return v; }
     async vin() {
@@ -227,6 +355,12 @@
     async did(id, m = ENGINE) { return (await this.request(m, '22' + id)).slice(3); }
     // Samo čitanje: broj dijela, verzija softvera i trenutno kodiranje (rezervna kopija).
     async coding(m) {
+      if (m.obd) throw new CarError('Motor ovim putem ne daje kodiranje', 'NODATA');
+      if (m.tp) return this.run(() => this._tpRead(m, async ask => {
+        await ask('1089'); const p = (await ask('1A9B')).slice(2), t = b => String.fromCharCode(...b.filter(x => x >= 32 && x < 127)).trim();
+        let long = ''; if (p[16] === 0x10) { try { long = hex((await ask('1A9A')).slice(2)); } catch (e) { if (!NRC[e.code]) throw e; } }
+        return { part: t(p.slice(0, 12)), sw: t(p.slice(12, 16)), code: long || (p[16] === 3 ? String(p[18] * 256 + p[19]).padStart(5, '0') : ''), raw: hex(p) };
+      }));
       const get = async id => { try { return await this.did(id, m); } catch (e) { if (['LINK', 'BUS', 'NODATA', 'TIMEOUT', 'FRAME'].includes(e.code)) throw e; return null; } };
       const txt = b => b ? String.fromCharCode(...b.filter(x => x >= 32 && x < 127)).trim() : '';
       const part = txt(await get('F187')), sw = txt(await get('F189')), code = await get('0600');
@@ -239,6 +373,7 @@
         catch (e) { if (['LINK', 'BUS', 'TIMEOUT'].includes(e.code)) throw e; }
         return r;
       }
+      if (m.tp) return this.run(() => this._tpRead(m, async ask => { await ask('1089'); return parseVagDtcs(await ask('1802FF00')); }));
       return parseDtcs(await this.request(m, '1902AE'));
     }
     async clear(m) {
@@ -248,6 +383,7 @@
       if (await this.pid(pid(0x0D)) > 0) throw new CarError('Auto mora stajati.', 'SAFE');
       const v = await this.voltage();
       if (v < 11.8) throw new CarError('Napon akumulatora je prenizak (' + v.toFixed(1) + ' V).', 'SAFE');
+      if (m.tp) return this.run(() => this._tp(m, async ask => { await ask('1089'); await ask('14FF00', true); }));
       if (m.obd) { await this.request0(m); return; }
       return this.run(async () => {
         try { await this._req(m, '14FFFFFF', true); }
@@ -258,5 +394,5 @@
       });
     }
   }
-  root.Karoq = { CARS, parseLegacy, MODULES, ENGINE, PIDS, DPF, Car, CarError, guard, parseFrames, parseDtcs, dtcCode, hex };
+  root.Karoq = { CARS, parseVagDtcs, parseInstalled, parseLegacy, MODULES, ENGINE, PIDS, DPF, Car, CarError, guard, parseFrames, parseDtcs, dtcCode, hex };
 })(typeof window === 'undefined' ? globalThis : window);

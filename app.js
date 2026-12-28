@@ -8,7 +8,7 @@ const FN_K = [['kazaljke', 'Kazaljke pri paljenju', 'Kazaljke prođu cijelu skal
 const FN_ALL = { karoq: FN_K, golf5: [['prozori', 'Prozori na daljinski', 'Držanjem tipke otvaraš i zatvaraš prozore.'], ['zakljucaj', 'Automatsko zaključavanje', 'Vrata se zaključaju u vožnji i otključaju kad izvadiš ključ.'], ['potvrda', 'Potvrda zaključavanja', 'Žmigavci ili sirena potvrde da je auto zaključan.'],
   ['dnevna', 'Dnevna svjetla', 'Svjetla se pale zajedno s motorom.'], ['coming', 'Coming home / leaving home', 'Svjetla ostanu upaljena kad izađeš. Ovisi o modulu i prekidaču.'], ['skretanje', 'Maglenke u krivini', 'Maglenka se pali pri skretanju. Podržavaju samo neki moduli.'],
   ['led', 'Provjera sijalica za LED', 'Bez lažnih upozorenja nakon ugradnje LED sijalica. Ovisi o modulu.'], ['servis', 'Reset servisa', 'Poništavanje servisnog intervala nakon zamjene ulja.'], ['tempomat', 'Tempomat', 'Tek nakon ugradnje ručice, ako ga motor podržava.']] };
-const INFO = { karoq: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje bude provjereno na tvom Karoqu.', golf5: 'Ova verzija na Golfu čita samo motor. Ove funkcije su u drugim modulima, koji traže stariji VW protokol. Označi šta želiš, ali nijedna još nije potvrđena za ovaj auto.' };
+const INFO = { karoq: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje bude provjereno na tvom Karoqu.', golf5: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje modula bude provjereno na tvom Golfu.' };
 let car = null, link = null, busy = false, live = false, tab = 0, res = {}, hist = store.get('hist', []), prof = CARS[store.get('car', 'karoq')] || CARS.karoq, MODULES = prof.modules, FN = FN_ALL[prof.id], wish = [], view = null, lines = [], sup = null, vals = {};
 
 const log = (d, s) => { lines.push(new Date().toTimeString().slice(0, 8) + ' ' + d + ' ' + s); if (lines.length > 3000) lines.splice(0, 500); if (tab === 3) $('log').value = lines.join('\n'); };
@@ -30,11 +30,10 @@ function drawCar() {
   view.setDots(d); view.setLit(!!(link && link.sim && link.state.engine));
 }
 const dtcHtml = d => `<div class="dtc"><b>${esc(d.code)}</b><span class="${d.state === 'aktivna' ? 'bad' : 'mut'}">${esc(d.state)}${d.sub ? ', podtip ' + esc(d.sub) : ''}</span><p>${esc(d.text || 'Nema opisa u programu. Potraži kod uz ime svog auta.')}</p></div>`;
-const codHtml = k => `<div class="dtc"><p>Dio ${esc(k.part || 'nepoznat')}, softver ${esc(k.sw || 'nepoznat')}</p><p style="overflow-wrap:anywhere">${k.code ? 'Kodiranje: ' + esc(k.code) : 'Modul nije dao kodiranje.'}</p></div>`;
+const codHtml = k => `<div class="dtc"><p>Dio ${esc(k.part || 'nepoznat')}, softver ${esc(k.sw || 'nepoznat')}</p><p style="overflow-wrap:anywhere">${k.code ? 'Kodiranje: ' + esc(k.code) : 'Modul nije dao kodiranje.'}</p>${k.raw ? `<p class="mut" style="overflow-wrap:anywhere">Cijeli zapis: ${esc(k.raw)}</p>` : ''}</div>`;
 function drawMods() {
   $('mods').innerHTML = MODULES.map(m => { const r = res[m.id]; let s = 'Nije pročitano', c = 'mut', x = '';
-    if (m.na) s = 'Još nije podržano';
-    else if (r && r.wait) s = 'Čitam…';
+    if (r && r.wait) s = 'Čitam…';
     else if (r && r.e) s = r.e;
     else if (r && r.d) { const n = r.d.length; s = n ? (n === 1 ? '1 greška' : 'Grešaka: ' + n) : 'Bez grešaka'; if (n) { c = 'bad'; x = r.d.map(dtcHtml).join('') + (m.ro ? '<p class="mut" style="margin-top:10px">Sigurnosni modul: program ovdje greške samo čita.</p>' : `<div class="row"><button data-clear="${m.id}">Obriši greške u ovom modulu</button></div>`); } }
     return `<div class="mod" id="m-${m.id}"><div><h3>${m.n} ${m.name}</h3><span class="${c}">${esc(s)}</span></div>${x}</div>`; }).join('');
@@ -83,11 +82,21 @@ $('bSim').onclick = () => connect(async () => SimLink(prof));
 $('bOff').onclick = () => drop('');
 $('bEng').onclick = () => { link.state.engine = !link.state.engine; $('bEng').textContent = link.state.engine ? 'Ugasi motor' : 'Upali motor'; drawCar(); };
 
+// Gateway Golfa kaže šta je ugrađeno i na kojoj adresi. Bez te liste probamo sve poznate module.
+async function findModules(c) {
+  const have = await c.installed(); if (!have) return null;
+  for (const m of MODULES) if (m.tp && have.has(m.n)) m.addr = have.get(m.n);
+  const other = [...have.keys()].filter(n => !MODULES.some(m => m.n === n)); if (other.length) log('i', 'Ugrađeni moduli koje program ne prikazuje: ' + other.join(', '));
+  return have;
+}
 $('bScan').onclick = async () => {
   const c = car; busy = true; res = {}; msg('');
-  for (const m of MODULES.filter(m => !m.na)) {
+  let have = null;
+  for (const [i, m] of MODULES.entries()) {
+    if (m.tp && i === 1) { msg('Tražim ugrađene module…'); try { have = await findModules(c); } catch (e) { if (car === c) { busy = false; drawMods(); msg(e.message, true); } return; } if (car !== c) return; msg(''); }
+    if (have && m.tp && !have.has(m.n)) { res[m.id] = { e: 'Nije ugrađen' }; continue; }
     res[m.id] = { wait: true }; drawMods();
-    try { res[m.id] = { d: await c.dtcs(m) }; } catch (e) { if (car !== c) return; res[m.id] = { e: e.code === 'NODATA' && !m.obd ? 'Ne odgovara ili nije ugrađen' : e.message }; if (e.code === 'BUS') { msg(e.message, true); break; } }
+    try { res[m.id] = { d: await c.dtcs(m) }; } catch (e) { if (car !== c) return; res[m.id] = { e: e.code === 'NODATA' && !m.obd ? 'Ne odgovara ili nije ugrađen' : e.message }; if (e.code === 'BUS' && !m.obd) { msg(e.message, true); break; } }
     if (car !== c) return;
   }
   busy = false; drawMods();
@@ -130,7 +139,11 @@ $('bDpf').onclick = async () => {
 };
 $('bCod').onclick = async () => {
   const c = car, out = []; busy = true; buttons();
+  let have = null;
+  try { have = await findModules(c); } catch (e) { if (car === c) { busy = false; buttons(); msg(e.message, true); } return; }
+  if (car !== c) return;
   for (const [i, m] of MODULES.entries()) {
+    if (m.obd || (have && !have.has(m.n))) continue;
     msg(`Čitam kodiranje: ${m.name} (${i + 1} od ${MODULES.length})`);
     try { const k = await c.coding(m); if (car !== c) return; out.push({ name: m.n + ' ' + m.name, k }); }
     catch (e) { if (car !== c) return; if (e.code !== 'NODATA') log('!', m.name + ': ' + e.message); if (e.code === 'BUS') break; }
@@ -152,7 +165,7 @@ for (let i = 0; i < 4; i++) $('n' + i).onclick = () => { go(i); $('t' + i).scrol
 const HINT = () => prof.name + ' ' + prof.info + '. Prevuci prstom da okreneš auto.';
 function setCar(id) {
   prof = CARS[id]; MODULES = prof.modules; FN = FN_ALL[id]; res = {}; vals = {}; sup = null; store.set('car', id);
-  $('c-' + id).checked = true; $('dpfBox').hidden = $('codBox').hidden = prof.obd; $('dpf').innerHTML = '';
+  $('c-' + id).checked = true; $('dpfBox').hidden = prof.obd; $('dpf').innerHTML = '';
   $('hint').textContent = view ? HINT() : prof.name + ' ' + prof.info; $('car').setAttribute('aria-label', '3D prikaz: ' + prof.name);
   if (view) view.setCar(id); drawWish(); drawMods(); drawLive();
 }
