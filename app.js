@@ -33,11 +33,12 @@ function drawCar() {
 const dtcHtml = d => `<div class="dtc"><b>${esc(d.code)}</b><span class="${d.state === 'aktivna' ? 'bad' : 'mut'}">${esc(d.state)}${d.sub ? ', podtip ' + esc(d.sub) : ''}</span><p>${esc(d.text || 'Nema opisa u programu. Potraži kod uz ime svog auta.')}</p></div>`;
 const codHtml = k => `<div class="dtc"><p>Dio ${esc(k.part || 'nepoznat')}, softver ${esc(k.sw || 'nepoznat')}</p><p style="overflow-wrap:anywhere">${k.code ? 'Kodiranje: ' + esc(k.code) : 'Modul nije dao kodiranje.'}</p>${k.raw ? `<p class="mut" style="overflow-wrap:anywhere">Cijeli zapis: ${esc(k.raw)}</p>` : ''}</div>`;
 function drawMods() {
-  $('mods').innerHTML = MODULES.map(m => { const r = res[m.id]; let s = 'Nije pročitano', c = 'mut', x = '';
+  const hit = m => res[m.id] && res[m.id].d && res[m.id].d.length ? 0 : 1; // moduli s greškom idu na vrh, ostali u zbijenu mrežu
+  $('mods').innerHTML = [...MODULES].sort((a, b) => hit(a) - hit(b)).map(m => { const r = res[m.id]; let s = 'Nije pročitano', c = 'mut', x = '';
     if (r && r.wait) s = 'Čitam…';
     else if (r && r.e) s = r.e;
-    else if (r && r.d) { const n = r.d.length; s = n ? (n === 1 ? '1 greška' : 'Grešaka: ' + n) : 'Bez grešaka'; if (n) { c = 'bad'; x = r.d.map(dtcHtml).join('') + (m.ro ? '<p class="mut" style="margin-top:10px">Sigurnosni modul: program ovdje greške samo čita.</p>' : `<div class="row"><button data-clear="${m.id}">Obriši greške u ovom modulu</button></div>`); } }
-    return `<div class="mod" id="m-${m.id}"><div><h3>${m.n} ${m.name}</h3><span class="${c}">${esc(s)}</span></div>${x}</div>`; }).join('');
+    else if (r && r.d) { const n = r.d.length; s = n ? (n === 1 ? '1 greška' : 'Grešaka: ' + n) : 'Bez grešaka'; c = n ? 'bad' : 'good'; if (n) x = r.d.map(dtcHtml).join('') + (m.ro ? '<p class="mut" style="margin-top:8px">Sigurnosni modul: program ovdje greške samo čita.</p>' : `<div class="row"><button data-clear="${m.id}">Obriši greške u ovom modulu</button></div>`); }
+    return `<div class="mod${x ? ' hit' : ''}" id="m-${m.id}"><div><h3>${m.n} ${m.name}</h3><span class="${c}">${esc(s)}</span></div>${x}</div>`; }).join('');
   drawCar(); buttons();
 }
 function drawHist() {
@@ -48,12 +49,13 @@ function save(type, mods) { hist.unshift({ t: Date.now(), car: prof.name, type, 
 
 function drawLive() {
   const show = k => { const v = vals[k.pid]; return v ? v.a[v.a.length - 1].toFixed(k.d) : '–'; };
-  $('gauges').innerHTML = PIDS.slice(0, 2).map(k => `<div class="g">${k.name}<strong>${show(k)}</strong><span class="mut">${k.unit}</span></div>`).join('');
+  const arc = f => { const a = Math.PI * (1.25 - 1.5 * Math.min(1, Math.max(0, f))); return `${(60 + 50 * Math.cos(a)).toFixed(1)},${(60 - 50 * Math.sin(a)).toFixed(1)}`; }, path = f => `M${arc(0)}A50,50 0 ${f > 2 / 3 ? 1 : 0} 1 ${arc(f)}`;
+  $('gauges').innerHTML = PIDS.slice(0, 2).map((k, i) => { const v = vals[k.pid], f = v ? v.a[v.a.length - 1] / [5000, 220][i] : 0; return `<div class="g">${k.name}<svg viewBox="0 0 120 104" aria-hidden="true" fill="none" stroke-width="9" stroke-linecap="round"><path d="${path(1)}" stroke="var(--line)"/>${f > .004 ? `<path d="${path(f)}" stroke="var(--link)"/>` : ''}</svg><div><strong>${show(k)}</strong><span class="mut">${k.unit}</span></div></div>`; }).join('');
   const rows = PIDS.slice(2).filter(k => !sup || sup.has(k.pid)).map(k => { const v = vals[k.pid]; let line = '', mm = '';
-    if (v) { const lo = Math.min(...v.a), sp = Math.max(...v.a) - lo || 1; line = v.a.map((y, i) => (i * 100 / 59).toFixed(1) + ',' + (27 - (y - lo) / sp * 24).toFixed(1)).join(' '); mm = `min ${v.lo.toFixed(k.d)}, max ${v.hi.toFixed(k.d)}`; }
+    if (v) { const lo = Math.min(...v.a), sp = Math.max(...v.a) - lo || 1; line = v.a.map((y, i) => (i * 100 / Math.max(1, v.a.length - 1)).toFixed(1) + ',' + (27 - (y - lo) / sp * 24).toFixed(1)).join(' '); mm = `min ${v.lo.toFixed(k.d)}, max ${v.hi.toFixed(k.d)}`; }
     return `<div class="v"><div>${k.name}<small>${mm}</small></div><svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="${line}" fill="none" stroke="var(--link)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><strong>${show(k)} ${k.unit}</strong></div>`; });
   const b = vals[0x0B], o = vals[0x33];
-  if (b && o) rows.splice(2, 0, `<div class="v"><div>Pritisak turbine<small>usis minus vanjski</small></div><span></span><strong>${((b.a.at(-1) - o.a.at(-1)) / 100).toFixed(2)} bar</strong></div>`);
+  if (b && o) rows.splice(2, 0, `<div class="v"><div>Pritisak turbine<small>usis minus vanjski</small></div><strong>${((b.a.at(-1) - o.a.at(-1)) / 100).toFixed(2)} bar</strong></div>`);
   $('vals').innerHTML = rows.join('');
 }
 
@@ -230,7 +232,7 @@ $('ride').addEventListener('pointermove', e => {
 });
 $('bDpf').onclick = async () => {
   const c = car; busy = true; buttons(); const out = [];
-  for (const d of DPF) { let t; try { const b = await c.did(d.did); t = b.length === 2 ? ((b[0] * 256 + b[1]) / 100).toFixed(2) + ' g?' : 'sirovo ' + Karoq.hex(b); } catch (e) { t = 'nema odgovora'; } if (car !== c) return; out.push(`<div class="v"><div>${d.name}</div><span></span><strong>${esc(t)}</strong></div>`); }
+  for (const d of DPF) { let t; try { const b = await c.did(d.did); t = b.length === 2 ? ((b[0] * 256 + b[1]) / 100).toFixed(2) + ' g?' : 'sirovo ' + Karoq.hex(b); } catch (e) { t = 'nema odgovora'; } if (car !== c) return; out.push(`<div class="v"><div>${d.name}</div><strong>${esc(t)}</strong></div>`); }
   $('dpf').innerHTML = out.join(''); busy = false; buttons();
 };
 $('bCod').onclick = async () => {
@@ -256,14 +258,14 @@ $('wish').onchange = () => { wish = FN.filter(f => $('w-' + f[0]).checked).map(f
 $('bWish').onclick = () => wish.length ? copy(prof.name + ', funkcije koje želim: ' + FN.filter(f => wish.includes(f[0])).map(f => f[1]).join(', ')) : msg('Prvo označi barem jednu funkciju.', true);
 $('bHist').onclick = async () => { if (hist.length && await ask('Obrisati historiju?', 'Briše se samo zapis u ovom telefonu. Auto se ne mijenja.', 'Obriši historiju')) { hist = []; store.set('hist', hist); drawHist(); } };
 $('bLog').onclick = () => copy(lines.join('\n') || 'Zapis je prazan.');
-function go(n) { tab = n; if (n !== 1 && !rec) live = false; for (let i = 0; i < 4; i++) { $('t' + i).hidden = i !== n; $('n' + i).setAttribute('aria-selected', i === n); } if (n === 3) $('log').value = lines.join('\n'); }
+function go(n) { tab = n; document.body.classList.toggle('slim', n !== 0); if (n !== 1 && !rec) live = false; for (let i = 0; i < 4; i++) { $('t' + i).hidden = i !== n; $('n' + i).setAttribute('aria-selected', i === n); } if (n === 3) $('log').value = lines.join('\n'); }
 for (let i = 0; i < 4; i++) $('n' + i).onclick = () => { go(i); $('t' + i).scrollIntoView({ block: 'nearest' }); };
-const HINT = () => prof.name + ' ' + prof.info + '. Prevuci prstom da okreneš auto.';
+const HINT = () => prof.name + ' ' + prof.info + '. Prevuci da okreneš.';
 function setCar(id) {
   prof = CARS[id]; MODULES = prof.modules; FN = FN_ALL[id]; res = {}; vals = {}; sup = null; store.set('car', id);
   $('c-' + id).checked = true; $('dpfBox').hidden = prof.obd; $('dpf').innerHTML = '';
   $('hint').textContent = view ? HINT() : prof.name + ' ' + prof.info; $('car').setAttribute('aria-label', '3D prikaz: ' + prof.name);
-  if (view) view.setCar(id); drawWish(); drawMods(); drawLive();
+  if (view) view.setCar(id).catch(e => { log('!', '3D: ' + e.message); if (prof.id === id) $('hint').textContent = prof.name + '. 3D model nije učitan, ostalo radi normalno.'; }); drawWish(); drawMods(); drawLive();
 }
 $('pick').onchange = e => { if (!car && !busy) { msg(''); setCar(e.target.value); } };
 try { view = Car3D.create($('car'), id => { const m = MODULES.find(x => x.id === id), n = res[id].d.length; $('hint').textContent = `${m.name}: ${n ? 'grešaka ' + n : 'bez grešaka'}`; go(0); $('m-' + id).scrollIntoView({ block: 'center' }); }); } catch (e) { log('!', '3D: ' + e.message); }
