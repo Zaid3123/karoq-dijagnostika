@@ -9,7 +9,7 @@ const FN_ALL = { karoq: FN_K, golf5: [['prozori', 'Prozori na daljinski', 'Drža
   ['dnevna', 'Dnevna svjetla', 'Svjetla se pale zajedno s motorom.'], ['coming', 'Coming home / leaving home', 'Svjetla ostanu upaljena kad izađeš. Ovisi o modulu i prekidaču.'], ['skretanje', 'Maglenke u krivini', 'Maglenka se pali pri skretanju. Podržavaju samo neki moduli.'],
   ['led', 'Provjera sijalica za LED', 'Bez lažnih upozorenja nakon ugradnje LED sijalica. Ovisi o modulu.'], ['servis', 'Reset servisa', 'Poništavanje servisnog intervala nakon zamjene ulja.'], ['tempomat', 'Tempomat', 'Tek nakon ugradnje ručice, ako ga motor podržava.']] };
 const INFO = { karoq: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje bude provjereno na tvom Karoqu.', golf5: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje modula bude provjereno na tvom Golfu.' };
-let car = null, link = null, busy = false, live = false, tab = 0, res = {}, hist = store.get('hist', []), prof = CARS[store.get('car', 'karoq')] || CARS.karoq, MODULES = prof.modules, FN = FN_ALL[prof.id], wish = [], view = null, lines = [], sup = null, vals = {};
+let car = null, link = null, busy = false, live = false, tab = 0, res = {}, hist = store.get('hist', []), prof = CARS[store.get('car', 'karoq')] || CARS.karoq, MODULES = prof.modules, FN = FN_ALL[prof.id], wish = [], view = null, lines = [], sup = null, vals = {}, rec = null, lock = null, rides = store.get('rides', []);
 
 const log = (d, s) => { lines.push(new Date().toTimeString().slice(0, 8) + ' ' + d + ' ' + s); if (lines.length > 3000) lines.splice(0, 500); if (tab === 3) $('log').value = lines.join('\n'); };
 function msg(t, bad) { $('msg').hidden = !t; $('msg').className = bad ? 'bad' : ''; $('msg').firstElementChild.textContent = t || ''; }
@@ -19,6 +19,7 @@ function buttons() {
   $('bBle').hidden = $('bSim').hidden = on; $('bOff').hidden = !on; $('bEng').hidden = !(on && link.sim);
   $('bBle').disabled = $('bSim').disabled = busy; $('pick').disabled = on || busy;
   $('bScan').disabled = $('bDpf').disabled = $('bCod').disabled = !on || busy || live; $('bLive').disabled = !on || (busy && !live);
+  if (rec) $('bLive').disabled = true; $('bRec').disabled = !on || (busy && !rec); $('bRec').textContent = rec ? 'Zaustavi snimanje' : 'Snimi vožnju';
   document.querySelectorAll('[data-clear]').forEach(b => b.disabled = !on || busy || live);
 }
 function ask(t, p, y) { $('dT').textContent = t; $('dP').textContent = p; $('dY').textContent = y; const d = $('dlg'); d.showModal(); return new Promise(r => { $('dY').onclick = () => { r(true); d.close(); }; $('dN').onclick = () => d.close(); d.onclose = () => r(false); }); }
@@ -57,6 +58,7 @@ function drawLive() {
 }
 
 function drop(text) {
+  if (rec) text = endRec() + (text ? ' ' + text : '');
   if (car) car.abort(); if (link) link.close(); car = link = null; busy = live = false; sup = null; $('bLive').textContent = 'Pokreni';
   for (const k in res) if (res[k].wait) delete res[k];
   stat('Nije povezano', 'Poveži adapter ili isprobaj simulator.'); msg(text, !!text); drawMods();
@@ -132,6 +134,100 @@ async function runLive() {
   if (car === c) { live = busy = false; $('bLive').textContent = 'Pokreni'; buttons(); }
 }
 $('bLive').onclick = () => { if (live) { live = false; $('bLive').disabled = true; } else runLive(); };
+// --- Snimanje vožnje ---
+const save1 = (k, v) => { try { localStorage.setItem('karoq.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+const del1 = k => { try { localStorage.removeItem('karoq.' + k); } catch (e) { /* nema trajne memorije */ } };
+const mem = {}, loadRide = t => mem[t] || store.get('ride.' + t, null);
+const hms = ms => { const s = Math.round(ms / 1000); return (s >= 3600 ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') : Math.floor(s / 60)) + ':' + String(s % 60).padStart(2, '0'); };
+const num = (v, d, u) => v == null ? 'nema podatka' : v.toFixed(d).replace('.', ',') + ' ' + u;
+async function keepAwake() { try { lock = await navigator.wakeLock.request('screen'); if (!rec) { lock.release(); lock = null; } return true; } catch (e) { return false; } }
+document.addEventListener('visibilitychange', () => { if (rec) { log('i', document.hidden ? 'Stranica u pozadini' : 'Stranica opet vidljiva'); if (!document.hidden) keepAwake(); } });
+addEventListener('pagehide', () => { if (rec && rec.rows.length) save1('ride.cur', rec); });
+function endRec() {
+  const r = rec; rec = null; if (lock) { lock.release().catch(() => {}); lock = null; }
+  $('recInfo').className = 'mut'; del1('ride.cur');
+  if (r.rows.length < 5) { $('recInfo').textContent = 'Snimak je prekratak i nije sačuvan.'; return 'Snimak je prekratak i nije sačuvan.'; }
+  return keepRide(r);
+}
+function keepRide(r) {
+  mem[r.t] = r; let ok = save1('ride.' + r.t, r);
+  rides.unshift({ t: r.t, car: r.car, sim: r.sim, dur: r.rows.at(-1)[0] }); ok = save1('rides', rides) && ok;
+  drawRides(); openRide(r.t); $('recInfo').textContent = 'Vožnja je snimljena.';
+  return ok ? 'Vožnja je sačuvana.' : 'Memorija telefona je puna: kopiraj podatke odmah ili obriši stariji snimak, jer ovaj nestaje kad zatvoriš stranicu.';
+}
+async function runRec() {
+  const c = car; live = busy = true; msg('');
+  const r = rec = { t: Date.now(), car: prof.name, sim: link.sim, baro: 100, approx: true, rows: [] }; buttons();
+  const awake = await keepAwake(); if (!awake) msg('Telefon ne dozvoljava da ekran ostane upaljen. Prije vožnje postavi Auto-Lock na Never, inače će se snimanje zaustaviti.', true);
+  let end = '', bad = false;
+  try {
+    sup = await c.supported(); const has = Ride.COLS.map(p => sup.has(p) ? PIDS.find(x => x.pid === p) : null), get = async p => { const x = await c.pid(p); (vals[p.pid] ||= { a: [], lo: x, hi: x }); const v = vals[p.pid]; v.a.push(x); if (v.a.length > 60) v.a.shift(); v.lo = Math.min(v.lo, x); v.hi = Math.max(v.hi, x); return x; };
+    if (!has[0]) throw new Error('Auto ne daje obrtaje motora.');
+    // Vanjski pritisak: poseban senzor, ili usis dok je motor ugašen, inače okvirno 100 kPa
+    if (sup.has(0x33)) { r.baro = await get(PIDS.find(p => p.pid === 0x33)); r.approx = false; } else if (has[2] && await get(has[0]) === 0) { r.baro = await get(has[2]); r.approx = false; }
+    r.t = Date.now(); let last = Array(7).fill(null), fails = 0, saved = Date.now();
+    for (let n = 0; live && car === c; n++) {
+      const row = [Date.now() - r.t]; let got = 0;
+      for (const [i, p] of has.entries()) {
+        if (!p) { row.push(null); continue; }
+        if (i > 4 && n % 12) { row.push(last[i]); continue; } // temperature se mijenjaju sporo
+        try { last[i] = await get(p); got++; fails = 0; row.push(last[i]); }
+        catch (e) { if (car !== c) return; if (e.code === 'LINK' || ++fails > 40) throw e; row.push(null); if (i > 4) last[i] = null; }
+        if (!live) break;
+      }
+      if (car !== c) return;
+      if (row.length === 8 && got) r.rows.push(row);
+      if (r.rows.length >= 30000) { end = 'Dostignuta je najveća dužina snimka. '; break; }
+      if (Date.now() - saved > 30000) { saved = Date.now(); if (!save1('ride.cur', r)) log('!', 'Rezervni snimak nije sačuvan, memorija je puna'); }
+      $('recInfo').className = 'on'; $('recInfo').textContent = `Snimam ${hms(Date.now() - r.t)}, očitanja: ${r.rows.length}`; if (tab === 1) drawLive();
+    }
+  } catch (e) { if (car !== c) return; bad = true; end = 'Snimanje je stalo. ' + e.message + ' '; }
+  if (car !== c || rec !== r) return;
+  const m = end + endRec(); live = busy = false; buttons(); msg(m, bad || /puna|prekratak/.test(m));
+}
+$('bRec').onclick = () => { if (rec) { live = false; $('bRec').disabled = true; } else if (car && !busy) runRec(); };
+const rideName = x => `${x.car}, ${new Date(x.t).toLocaleString('bs', { dateStyle: 'short', timeStyle: 'short' })}`;
+function drawRides() { $('rides').innerHTML = rides.map(x => `<div class="rd"><div><b>${esc(rideName(x))}</b><br><span class="mut">trajanje ${hms(x.dur)}${x.sim ? ', simulator' : ''}</span></div><button data-ride="${+x.t}">Otvori</button></div>`).join(''); }
+$('rides').onclick = e => { const t = +e.target.dataset.ride; if (t) { openRide(t); $('ride').scrollIntoView({ block: 'start' }); } };
+const CH = [['Pritisak turbine', 'bar', 2, (r, x) => Ride.boost(r, x)], ['Obrtaji motora', 'o/min', 0, (r, x) => x[1]], ['Protok zraka', 'g/s', 1, (r, x) => x[4]], ['Brzina', 'km/h', 0, (r, x) => x[2]]];
+function chart(r, [name, unit, d, f], i) {
+  const pts = r.rows.map(x => [x[0], f(r, x)]).filter(p => p[1] != null); if (pts.length < 2) return `<div class="ch"><b>${name}</b><p class="mut">Auto ne daje ovaj podatak.</p></div>`;
+  const W = 600, H = 84, T = r.rows.at(-1)[0] || 1, lo = Math.min(0, ...pts.filter((p, k) => k % Math.ceil(pts.length / 5000) === 0).map(p => p[1])), hi = pts.reduce((m, p) => Math.max(m, p[1]), 0) || 1, X = t => t / T * W, Y = v => H - (v - lo) / (hi - lo || 1) * (H - 6);
+  // Dugi snimci: najmanja i najveća vrijednost po stupcu, da se vrhovi ne izgube
+  const step = Math.max(1, Math.ceil(pts.length / 600)); let path = '', prev = null;
+  for (let k = 0; k < pts.length; k += step) { const s = pts.slice(k, k + step), a = s.reduce((m, p) => p[1] < m[1] ? p : m), b = s.reduce((m, p) => p[1] > m[1] ? p : m);
+    for (const p of a === b ? [a] : a[0] < b[0] ? [a, b] : [b, a]) { path += (prev == null || p[0] - prev > Math.max(Ride.GAP, T / 100) ? 'M' : 'L') + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1); prev = p[0]; } }
+  return `<div class="ch"><div><b>${name}</b><span id="rv${i}">najviše ${num(hi, d, unit)}</span></div><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${name} kroz vrijeme, najviše ${num(hi, d, unit)}"><line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)" vector-effect="non-scaling-stroke"/><path d="${path}" fill="none" stroke="var(--link)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><line class="cx" y1="0" y2="${H}" stroke="var(--mut)" vector-effect="non-scaling-stroke" visibility="hidden"/></svg></div>`;
+}
+let shown = null;
+function openRide(t, other) {
+  const r = loadRide(t), box = $('ride'); shown = r; box.hidden = false;
+  if (!r) { box.innerHTML = '<p class="bad">Ovaj snimak se ne može otvoriti.</p>'; return; }
+  const s = Ride.summary(r), A = Ride.bins(r), o = other ? loadRide(other) : null, B = o ? Ride.bins(o) : null, notes = [];
+  if (s.load == null || s.load < Ride.FULL) notes.push('Motor nije bio pod većim opterećenjem, pa ovaj snimak ne pokazuje koliko turbina može dati.');
+  if (s.ect != null && s.ect < 75) notes.push('Motor se nije zagrijao. Za poređenje snimaj sa zagrijanim motorom.');
+  if (s.clipped) notes.push('Usis je dostigao 255 kPa, najviše što OBD može prikazati. Stvarni pritisak može biti veći.');
+  if (r.approx) notes.push('Vanjski pritisak nije poznat, pa je pritisak turbine okviran. Pokreni snimanje prije paljenja motora da bude tačniji.');
+  if (s.gaps) notes.push(`Prekida u snimku: ${s.gaps}. Telefon se vjerovatno zaključao ili je veza kratko pukla.`);
+  if (s.rate && s.rate < 1) notes.push('Adapter je spor, pa kratki skokovi pritiska možda nisu uhvaćeni.');
+  const stat = [['Trajanje', hms(s.dur)], ['Put (okvirno)', num(s.km, 1, 'km')], ['Najviši pritisak turbine', num(s.boost, 2, 'bar')], ['Najveći protok zraka', num(s.maf, 1, 'g/s')], ['Najviši obrtaji', num(s.rpm, 0, 'o/min')], ['Najveća brzina', num(s.speed, 0, 'km/h')], ['Rashladna tečnost', num(s.ect, 0, '°C')], ['Usisni zrak', num(s.iat, 0, '°C')], ['Brzina snimanja', num(s.rate, 1, 'puta/s')]];
+  const n = (v, d) => v == null ? '–' : v.toFixed(d).replace('.', ','), keys = [...new Set([...A.keys(), ...(B ? B.keys() : [])])].sort((a, b) => a - b), cand = rides.filter(x => x.t !== r.t && x.car === r.car && !!x.sim === !!r.sim);
+  const table = keys.length ? `<table><thead><tr><th scope="col">Obrtaji</th><th scope="col">${o ? 'Turbina, ova' : 'Turbina'} (bar)</th>${o ? '<th scope="col">druga (bar)</th>' : ''}<th scope="col">${o ? 'Zrak, ova' : 'Zrak'} (g/s)</th>${o ? '<th scope="col">drugi (g/s)</th>' : ''}</tr></thead><tbody>${keys.map(k => { const a = A.get(k) || {}, b = B && (B.get(k) || {}); return `<tr><th scope="row">${k}–${k + 499}</th><td>${n(a.boost, 2)}</td>${b ? `<td>${n(b.boost, 2)}</td>` : ''}<td>${n(a.maf, 1)}</td>${b ? `<td>${n(b.maf, 1)}</td>` : ''}</tr>`; }).join('')}</tbody></table>` : '<p class="mut">Nema očitanja s opterećenjem iznad 70 %.</p>';
+  box.innerHTML = `<h3>${esc(rideName(r))}${r.sim ? ' (simulator)' : ''}</h3>${notes.map(x => `<p class="mut" style="margin-top:8px">${x}</p>`).join('')}<div class="st">${stat.map(([a, b]) => `<div><span class="mut">${a}</span><strong>${b}</strong></div>`).join('')}</div><p class="mut" id="rt">Prevuci preko grafikona da vidiš vrijednosti u tom trenutku.</p><div id="charts">${CH.map((x, i) => chart(r, x, i)).join('')}</div>
+<h3 style="margin-top:26px">Najviše pod opterećenjem, po obrtajima</h3><p class="mut">Računaju se samo očitanja s opterećenjem od najmanje 70 %.</p>${cand.length ? `<p style="margin-top:10px"><label for="cmp">Uporedi s vožnjom</label><br><select id="cmp"><option value="">Bez poređenja</option>${cand.map(x => `<option value="${+x.t}" ${x.t === other ? 'selected' : ''}>${esc(rideName(x))}</option>`).join('')}</select></p>` : ''}${table}
+<div class="row"><button id="bCsv">Kopiraj podatke</button><button id="bDel">Obriši snimak</button></div>`;
+}
+$('ride').addEventListener('change', e => { if (e.target.id === 'cmp') { openRide(shown.t, +e.target.value || null); $('cmp').focus({ preventScroll: true }); } });
+$('ride').addEventListener('click', async e => {
+  const r = shown; if (e.target.id === 'bCsv') copy(Ride.csv(r));
+  if (e.target.id === 'bDel' && await ask('Obrisati snimak?', rideName(r) + '. Ovo se ne može vratiti.', 'Obriši snimak')) { del1('ride.' + r.t); delete mem[r.t]; rides = rides.filter(x => x.t !== r.t); save1('rides', rides); $('ride').hidden = true; drawRides(); msg('Snimak je obrisan.'); }
+});
+$('ride').addEventListener('pointermove', e => {
+  const c = e.target.closest('#charts'); if (!c || !shown) return; const R = shown.rows, b = c.getBoundingClientRect(), T = R.at(-1)[0], t = Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)) * T;
+  let lo = 0, hi = R.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (R[m][0] < t) lo = m + 1; else hi = m; } const x = R[lo];
+  $('rt').textContent = 'Trenutak: ' + hms(x[0]); CH.forEach(([, u, d, f], i) => { const el = $('rv' + i); if (el) el.textContent = num(f(shown, x), d, u); });
+  c.querySelectorAll('.cx').forEach(l => { l.setAttribute('x1', x[0] / T * 600); l.setAttribute('x2', x[0] / T * 600); l.setAttribute('visibility', 'visible'); });
+});
 $('bDpf').onclick = async () => {
   const c = car; busy = true; buttons(); const out = [];
   for (const d of DPF) { let t; try { const b = await c.did(d.did); t = b.length === 2 ? ((b[0] * 256 + b[1]) / 100).toFixed(2) + ' g?' : 'sirovo ' + Karoq.hex(b); } catch (e) { t = 'nema odgovora'; } if (car !== c) return; out.push(`<div class="v"><div>${d.name}</div><span></span><strong>${esc(t)}</strong></div>`); }
@@ -160,7 +256,7 @@ $('wish').onchange = () => { wish = FN.filter(f => $('w-' + f[0]).checked).map(f
 $('bWish').onclick = () => wish.length ? copy(prof.name + ', funkcije koje želim: ' + FN.filter(f => wish.includes(f[0])).map(f => f[1]).join(', ')) : msg('Prvo označi barem jednu funkciju.', true);
 $('bHist').onclick = async () => { if (hist.length && await ask('Obrisati historiju?', 'Briše se samo zapis u ovom telefonu. Auto se ne mijenja.', 'Obriši historiju')) { hist = []; store.set('hist', hist); drawHist(); } };
 $('bLog').onclick = () => copy(lines.join('\n') || 'Zapis je prazan.');
-function go(n) { tab = n; if (n !== 1) live = false; for (let i = 0; i < 4; i++) { $('t' + i).hidden = i !== n; $('n' + i).setAttribute('aria-selected', i === n); } if (n === 3) $('log').value = lines.join('\n'); }
+function go(n) { tab = n; if (n !== 1 && !rec) live = false; for (let i = 0; i < 4; i++) { $('t' + i).hidden = i !== n; $('n' + i).setAttribute('aria-selected', i === n); } if (n === 3) $('log').value = lines.join('\n'); }
 for (let i = 0; i < 4; i++) $('n' + i).onclick = () => { go(i); $('t' + i).scrollIntoView({ block: 'nearest' }); };
 const HINT = () => prof.name + ' ' + prof.info + '. Prevuci prstom da okreneš auto.';
 function setCar(id) {
@@ -172,5 +268,6 @@ function setCar(id) {
 $('pick').onchange = e => { if (!car && !busy) { msg(''); setCar(e.target.value); } };
 try { view = Car3D.create($('car'), id => { const m = MODULES.find(x => x.id === id), n = res[id].d.length; $('hint').textContent = `${m.name}: ${n ? 'grešaka ' + n : 'bez grešaka'}`; go(0); $('m-' + id).scrollIntoView({ block: 'center' }); }); } catch (e) { log('!', '3D: ' + e.message); }
 if (!view) $('car').hidden = true;
-go(0); setCar(prof.id); drawHist();
+go(0); setCar(prof.id); drawHist(); drawRides();
+{ const r = store.get('ride.cur', null); del1('ride.cur'); if (r && r.rows && r.rows.length > 4 && !rides.some(x => x.t === r.t)) { msg('Zadnje snimanje je bilo prekinuto. ' + keepRide(r)); $('ride').hidden = true; } }
 }

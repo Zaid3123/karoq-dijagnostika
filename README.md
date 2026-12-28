@@ -3,6 +3,7 @@ Web aplikacija za Škodu Karoq 2018 1.6 TDI i VW Golf 5 2005 1.9 TDI: greške, p
 
 - `core.js` ELM327, ISO-TP i UDS; `guard()` propušta samo čitanje i brisanje grešaka
 - `sim.js` simulator adaptera, `ble.js` Web Bluetooth, `app.js` ekran, `car3d.js` 3D modeli (three.js 0.159, MIT, u `three.min.js`)
+- `ride.js` računanje i izvoz snimljene vožnje; snimci ostaju samo u pregledniku telefona
 - Golf 5: motor preko standardnog OBD2, ostali moduli preko VW TP2.0 / KWP2000. Listu modula daje gateway
 - Test: `node --test test/core.test.js`
 

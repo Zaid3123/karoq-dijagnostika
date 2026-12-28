@@ -1,5 +1,5 @@
 const test = require('node:test'), a = require('node:assert');
-require('../core.js'); require('../sim.js');
+require('../core.js'); require('../sim.js'); require('../ride.js');
 const K = globalThis.Karoq, M = id => K.MODULES.find(m => m.id === id);
 const car = async () => { const l = K.SimLink(K.CARS.karoq, 0), sent = []; const w = l.write; l.write = s => { sent.push(s.trim()); return w(s); }; const c = new K.Car(l); await c.init(); return { l, c, sent }; };
 const scripted = (map, p) => { let cb; const l = { onData: f => cb = f, write: async s => { const c = s.trim(); if (!c) return; let r = map[c]; if (Array.isArray(r)) r = r.length > 1 ? r.shift() : r[0]; if (r === undefined) r = 'OK'; if (r !== 'HANG') setTimeout(() => cb(r + '\r>'), 0); } }; return new K.Car(l, null, p); };
@@ -120,4 +120,11 @@ test('VAG kodovi i P oznake', () => {
   const f = v => K.parseVagDtcs([0x58, 1, v >> 8, v & 255, 0x60])[0].code;
   a.deepEqual([16684, 17536, 18434, 19560, 1336, 65535].map(f), ['16684 / P0300', '17536 / P1128', '18434 / P2002', '19560 / P3104', '01336', '65535']);
   a.throws(() => K.parseVagDtcs([0x58, 2, 1, 2, 3]), /Neočekivan/);
+});
+test('vožnja: sažetak, prekidi, opterećenje i izvoz', () => {
+  const R = globalThis.Ride, r = { baro: 98, rows: [[0, 800, 0, 98, 8, 20, 60, 20], [1000, 2100, 36, 200, 60, 90, 80, 22], [2000, 2400, 36, 218, 70, 95, 80, 22], [60000, 2600, 72, null, null, 85, 85, 25], [61000, 1900, 72, 150, 30, 50, 85, 25]] };
+  const s = R.summary(r); a.equal(s.gaps, 1); a.ok(Math.abs(s.km - (.005 + .01 + .02)) < 1e-9); a.equal(s.boost, 1.2); a.equal(s.speed, 72); a.equal(s.ect, 85); a.equal(s.clipped, false);
+  const b = R.bins(r); a.deepEqual([...b.keys()], [2000, 2500]); a.equal(b.get(2000).boost, 1.2); a.equal(b.get(2500).boost, null);
+  const c = R.csv(r).split('\n'); a.equal(c.length, 6); a.equal(c[3], '2,0;2400;36;218;1,20;70,0;95;80;22'); a.equal(c[4], '60,0;2600;72;;;;85;85;25');
+  a.equal(R.summary({ baro: 100, rows: [] }).boost, null);
 });
