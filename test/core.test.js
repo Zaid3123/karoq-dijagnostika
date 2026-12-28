@@ -1,8 +1,8 @@
 const test = require('node:test'), a = require('node:assert');
 require('../core.js'); require('../sim.js');
 const K = globalThis.Karoq, M = id => K.MODULES.find(m => m.id === id);
-const car = async () => { const l = K.SimLink(0), sent = []; const w = l.write; l.write = s => { sent.push(s.trim()); return w(s); }; const c = new K.Car(l); await c.init(); return { l, c, sent }; };
-const scripted = map => { let cb; const l = { onData: f => cb = f, write: async s => { const c = s.trim(); if (!c) return; let r = map[c]; if (Array.isArray(r)) r = r.length > 1 ? r.shift() : r[0]; if (r === undefined) r = 'OK'; if (r !== 'HANG') setTimeout(() => cb(r + '\r>'), 0); } }; return new K.Car(l); };
+const car = async () => { const l = K.SimLink(K.CARS.karoq, 0), sent = []; const w = l.write; l.write = s => { sent.push(s.trim()); return w(s); }; const c = new K.Car(l); await c.init(); return { l, c, sent }; };
+const scripted = (map, p) => { let cb; const l = { onData: f => cb = f, write: async s => { const c = s.trim(); if (!c) return; let r = map[c]; if (Array.isArray(r)) r = r.length > 1 ? r.shift() : r[0]; if (r === undefined) r = 'OK'; if (r !== 'HANG') setTimeout(() => cb(r + '\r>'), 0); } }; return new K.Car(l, null, p); };
 
 test('zaštita: upis, kodiranje i sigurnosni pristup se ne šalju', () => {
   for (const c of ['2E0600AA', '2703', '3101FF00', '1002', '1101', '04', '2F0101', '3D00', '14FFFFFF', '1003', 'ATPP2CSV', 'ATMA', '01 0C']) a.throws(() => K.guard(c, M('tabla'), false), /dozvoljena/, c);
@@ -58,4 +58,27 @@ test('kopija kodiranja samo čita i podnosi module bez kodiranja', async () => {
   a.equal(t.code, '00070E151C232A31383F'); a.equal(t.sw, '0001'); a.equal((await c.coding(M('elektrika'))).code.length, 60);
   a.equal((await c.coding(M('motor'))).code, ''); await a.rejects(c.coding(M('mjenjac')), e => e.code === 'NODATA');
   a.ok(sent.slice(n).filter(x => x && !x.startsWith('AT')).every(x => x.startsWith('22')));
+});
+const G = K.CARS.golf5, GM = G.modules[0];
+test('Golf 5: stariji protokol, greške, podaci i brisanje', async () => {
+  const l = K.SimLink(G, 0), sent = [], w = l.write; l.write = x => { sent.push(x.trim()); return w(x); };
+  const c = new K.Car(l, null, G); await c.init(); a.equal(await c.vin(), null); a.equal(c.can, false);
+  const s = await c.supported(); a.ok(s.has(0x0C) && s.has(0x05) && !s.has(0x42)); a.equal(await c.pid(K.PIDS.find(p => p.pid === 5)), 82);
+  a.deepEqual((await c.dtcs(GM)).map(d => d.code), ['P0401', 'P0299']);
+  l.state.engine = true; await a.rejects(c.clear(GM), /Ugasi motor/); a.ok(!sent.includes('04'));
+  l.state.engine = false; await c.clear(GM); a.deepEqual(await c.dtcs(GM), []);
+  await a.rejects(c.dtcs(G.modules.find(m => m.id === 'airbag')), e => e.code === 'NA');
+  a.ok(sent.every(x => x === '' || /^(AT|01|03|04|07|0902)/.test(x)));
+});
+test('Golf 5: isto radi i ako motor koristi CAN, uz višedijelni odgovor', async () => {
+  const c = scripted({ '03': 'SEARCHING...\r7E8100A430404010299\r7E8212463010100', '07': '7E8044701040100', ATDPN: 'A6' }, G);
+  a.deepEqual((await c.dtcs(GM)).map(d => d.code), ['P0401', 'P0299', 'P2463', 'P0101']);
+});
+test('Golf 5: više redova grešaka, oštećen red i ugašen kontakt', async () => {
+  const k = p => { const b = [0x80 | p.length, 0xF1, 0x10, ...p]; return K.hex([...b, b.reduce((x, y) => x + y, 0) & 255]); };
+  const two = k([0x43, 4, 1, 2, 0x99, 1, 1]) + '\r' + k([0x43, 1, 0x16, 0, 0, 0, 0]);
+  a.equal((await scripted({ '03': 'BUS INIT: ...OK\r' + two, '07': 'NO DATA', ATDPN: 'A5' }, G).dtcs(GM)).length, 4);
+  a.throws(() => K.parseLegacy('87F11043040102990000FF'), /Oštećen/);
+  await a.rejects(scripted({ '03': 'SEARCHING...\rUNABLE TO CONNECT' }, G).dtcs(GM), /kontakt/);
+  a.throws(() => K.guard('04', GM, false)); a.throws(() => K.guard('04', K.MODULES[0], true));
 });
