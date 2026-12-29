@@ -199,23 +199,28 @@
   // Noviji VW moduli (UDS) ne šalju P-kodove, nego trobajtni VW broj. Isti broj, decimalno, prikazuju VCDS i ODIS.
   // Potvrđeno na Superbu iV: 031E02 = 204290, FFFF34 = 16777012. Opisi samo za brojeve nađene u javnim izvorima.
   const KOM = 'Funkcija je bila ograničena jer je prekinuta komunikacija s drugim modulom';
+  // Ključ je modul:broj, jer mali brojevi u drugom modulu znače nešto drugo.
   const UDS_TEXT = {
-    204290: 'Slaba baterija u ključu 1', 204546: 'Slaba baterija u ključu 2', 16401: 'Upozorenje za pritisak u gumama. Provjeri pritisak, pa u meniju auta sačuvaj novi',
-    1048836: 'Ventilator kabine je bio smanjen radi štednje struje', 16777010: KOM, 16777012: KOM, 16777018: KOM, 16777020: KOM
+    '09:204290': 'Slaba baterija u ključu 1', '09:204546': 'Slaba baterija u ključu 2', '03:16401': 'Upozorenje za pritisak u gumama. Provjeri pritisak, pa u meniju auta sačuvaj novi',
+    '08:1048836': 'Ventilator kabine je bio smanjen radi štednje struje', '17:16777010': KOM, '17:16777012': KOM, '17:16777018': KOM, '17:16777020': KOM, '17:16777022': KOM,
+    '19:131699': 'Gateway nije imao vezu s radijem i navigacijom', '5F:7201': 'Funkcija je bila ograničena jer nije stigla poruka drugog modula',
+    'A5:1124198': 'Interni razvojni kod kamere (Development code 1)', 'A5:1124116': 'Kamera: interna greška',
+    '5F:15361024': 'Zaštita komponente (Component Protection)', 'A5:15361024': 'Zaštita komponente (Component Protection)'
   };
   // Status po UDS standardu. Bez ijednog bita iz FAILED kod je samo nabrojan. Bez bita iz STORED (prisutna, na čekanju, potvrđena, lampica) kvar nije potvrđen.
   const FAILED = 0xAF, STORED = 0x8D;
-  function udsDtc(n, s) { return { code: String(n), hex: n.toString(16).padStart(6, '0').toUpperCase(), sub: '', status: s, weak: !(s & STORED), state: s & 1 ? 'aktivna' : s & 8 ? 'memorisana' : s & 4 ? 'na čekanju' : s & 128 ? 'upozorenje' : 'nepotvrđena', text: UDS_TEXT[n] || '' }; }
-  function parseDtcs(p) {
+  function udsDtc(n, s, mod) { return { code: String(n), hex: n.toString(16).padStart(6, '0').toUpperCase(), sub: '', status: s, weak: !(s & STORED), state: s & 1 ? 'aktivna' : s & 8 ? 'memorisana' : s & 4 ? 'na čekanju' : s & 128 ? 'upozorenje' : 'nepotvrđena', text: UDS_TEXT[mod + ':' + n] || '' }; }
+  function parseDtcs(p, mod) {
     if (p[0] !== 0x59 || p[1] !== 2 || (p.length - 3) % 4) throw new CarError('Neočekivan odgovor s greškama', 'FORMAT');
     const r = Object.defineProperty([], 'skipped', { value: 0, writable: true });
-    for (let i = 3; i < p.length; i += 4) { const s = p[i + 3]; if (s & FAILED) r.push(udsDtc(p[i] * 65536 + p[i + 1] * 256 + p[i + 2], s)); else r.skipped++; }
+    for (let i = 3; i < p.length; i += 4) { const s = p[i + 3]; if (s & FAILED) r.push(udsDtc(p[i] * 65536 + p[i + 1] * 256 + p[i + 2], s, mod)); else r.skipped++; }
     return r;
   }
   // Čitanja sačuvana do verzije 10 imaju isti broj pogrešno zapisan kao P-kod i podtip.
-  function fixOld(d) {
+  function fixOld(d, name) {
+    const mod = (SUPERB_MODULES.find(m => m.name === name) || {}).n; if (d.hex) return udsDtc(+d.code, d.status, mod); // novi opisi važe i za stara čitanja
     const m = /^([PCBU])([0-3])([0-9A-F])([0-9A-F]{2})$/.exec(d.code); if (!m || !/^[0-9A-F]{2}$/.test(d.sub || '') || d.status == null) return d;
-    return udsDtc(('PCBU'.indexOf(m[1]) << 6 | m[2] << 4 | parseInt(m[3], 16)) * 65536 + parseInt(m[4] + d.sub, 16), d.status);
+    return udsDtc(('PCBU'.indexOf(m[1]) << 6 | m[2] << 4 | parseInt(m[3], 16)) * 65536 + parseInt(m[4] + d.sub, 16), d.status, mod);
   }
 
   class Car {
@@ -410,7 +415,7 @@
         return r;
       }
       if (m.tp) return this.run(() => this._tpRead(m, async ask => { await ask('1089'); return parseVagDtcs(await ask('1802FF00')); }));
-      const r = parseDtcs(await this.request(m, '1902AE'));
+      const r = parseDtcs(await this.request(m, '1902AE'), m.n);
       if (r.skipped) this.log('i', m.name + ': preskočeno kodova bez kvara: ' + r.skipped);
       return r;
     }

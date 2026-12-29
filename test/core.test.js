@@ -151,7 +151,9 @@ test('Superb: brisanje se odbija u režimu READY i s ugašenim motorom', async (
 test('Superb, stvarno čitanje: VW brojevi, a ne P-kodovi, i nepotvrđeni odvojeni', () => {
   const p = h => h.match(/../g).map(x => parseInt(x, 16)), r = K.parseDtcs([0x59, 2, 0xFF, ...p('031E0209' + '0040112C' + 'FFFF3408' + '000FA760' + '00EBC202' + '00998020' + '00112250' + '00112200' + '00112240')]);
   a.deepEqual(r.map(x => [x.code, x.state, x.weak]), [['204290', 'aktivna', false], ['16401', 'memorisana', false], ['16777012', 'memorisana', false], ['4007', 'nepotvrđena', true], ['60354', 'nepotvrđena', true], ['39296', 'nepotvrđena', true]]);
-  a.equal(r.skipped, 3); a.match(r[0].text, /ključu 1/); a.match(r[1].text, /gumama/); a.equal(r[3].text, '');
+  a.equal(r.skipped, 3); a.deepEqual(r.map(x => x.text), Array(6).fill('')); // bez modula nema opisa
+  const one = (m, h) => K.parseDtcs([0x59, 2, 0xFF, ...p(h)], m)[0].text; a.match(one('09', '031E0209'), /ključu 1/); a.match(one('03', '0040112C'), /gumama/); a.equal(one('13', '0040112C'), ''); a.match(one('19', '02027308'), /Gateway/);
+  a.match(K.fixOld({ code: 'P0202', sub: '73', status: 8 }, 'Gateway').text, /Gateway/); a.match(K.fixOld({ code: '1124116', hex: '112714', sub: '', status: 8, text: '' }, 'Prednja kamera').text, /interna/);
 });
 test('stara čitanja se prevode, Golf ostaje isti', () => {
   const f = (code, sub, status) => K.fixOld({ code, sub, status }).code;

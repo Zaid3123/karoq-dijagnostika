@@ -47,7 +47,7 @@
     const p = new THREE.PMREMGenerator(r), t = p.fromScene(s, .004).texture; p.dispose(); return t;
   }
   // Skripta umjesto fetch: radi i kad se stranica otvori direktno iz fajla.
-  const files = {}, load = id => files[id] ||= new Promise((ok, no) => { if (root.CarMesh && root.CarMesh[id]) return ok(); const s = document.createElement('script'); s.src = (Car3D.base || '') + 'mesh-' + id + '.js?v=11'; s.onload = ok; s.onerror = () => { delete files[id]; s.remove(); no(new Error('Model auta nije učitan')); }; document.head.append(s); });
+  const files = {}, load = id => files[id] ||= new Promise((ok, no) => { if (root.CarMesh && root.CarMesh[id]) return ok(); const s = document.createElement('script'); s.src = (Car3D.base || '') + 'mesh-' + id + '.js?v=12'; s.onload = ok; s.onerror = () => { delete files[id]; s.remove(); no(new Error('Model auta nije učitan')); }; document.head.append(s); });
 
   function create(canvas, onPick) {
     let r; try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); } catch (e) { return null; }
