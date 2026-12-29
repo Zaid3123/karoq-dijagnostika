@@ -1,18 +1,20 @@
 // Simulator: ponaša se kao ELM327 adapter u autu, pa program prolazi kroz isti kod kao s pravim autom.
 (function (root) {
   'use strict';
-  const { MODULES, hex } = root.Karoq;
+  const { hex } = root.Karoq;
   const H = s => s.match(/../g).map(x => parseInt(x, 16));
   function SimLink(car = root.Karoq.CARS.karoq, delay = 15) {
     let cb = () => {}, tx = '7E0', crc = '', t0 = Date.now(), pending = 0;
     const missing = new Set(['7E1', '757']);
     const dtc = { '7E0': [[0x24, 0x63, 0, 0x2F], [0x02, 0x99, 0, 0x28]], '70E': [[0x95, 0x11, 0x15, 0x2F]], '715': [], '773': [[0xC1, 0x40, 0, 0x28]] };
+    if (car.hev) { missing.delete('7E1'); dtc['7E0'] = [[0x04, 0x20, 0, 0x28]]; dtc['744'] = [[0xC1, 0x11, 0, 0x28]]; }
+    const HVB = { '028C': [155], '1E3B': [0x0D, 0xC0], '1E3D': [0x07, 0xDC], '2A0B': [0x05, 0x80], '1E33': [0x3B, 0x5C], '1E34': [0x3B, 0x0A] };
     const s = { engine: false }; let obd = [0x04, 0x01, 0x02, 0x99];
     const live = () => {
       const t = (Date.now() - t0) / 1000, on = s.engine, w = Math.sin(t / 3) + 1;
       const rpm = on ? Math.round((850 + w * 900) * 4) : 0;
       return { 0x0C: [rpm >> 8, rpm & 255], 0x0D: [on ? Math.round(w * 38) : 0], 0x05: [40 + 82], 0x0B: [on ? Math.round(104 + w * 50) : 99], 0x33: [99], 0x04: [on ? Math.round(60 + w * 70) : 0],
-        0x10: on ? [Math.round(4 + w * 10), 40] : [0, 0], 0x0F: [40 + 24], 0x42: on ? [0x37, 0xDC] : [0x30, 0xD4], 0x46: [40 + 9], 0x2F: [158], 0x5C: [40 + 88] };
+        0x10: on ? [Math.round(4 + w * 10), 40] : [0, 0], 0x0F: [40 + 24], 0x42: on ? [0x37, 0xDC] : [0x30, 0xD4], 0x46: [40 + 9], 0x2F: [158], 0x5C: [40 + 88], ...(car.hev ? { 0x5B: [158] } : {}) };
     };
     function uds(h) {
       const b = H(h), v = live(), no = c => [0x7F, b[0], c];
@@ -28,8 +30,9 @@
       if (h === '22F187') return [0x62, 0xF1, 0x87, ...[...'SIM' + tx + '00000'].map(c => c.charCodeAt(0))];
       if (h === '22F189') return [0x62, 0xF1, 0x89, ...[...'0001'].map(c => c.charCodeAt(0))];
       if (h === '220600' && ['714', '70E', '710'].includes(tx)) return [0x62, 6, 0, ...Array.from({ length: tx === '70E' ? 30 : 10 }, (_, i) => (i * 7) & 255)];
-      if (b[0] === 0x22 && h.slice(2) === '208B') return [0x62, 0x20, 0x8B, 4, 0x4C];
-      if (b[0] === 0x22 && h.slice(2) === '208C') return [0x62, 0x20, 0x8C, 3, 0xF2];
+      if (car.hev && b[0] === 0x22 && tx === '7E5' && HVB[h.slice(2)]) return [0x62, b[1], b[2], ...HVB[h.slice(2)]];
+      if (!car.hev && b[0] === 0x22 && h.slice(2) === '208B') return [0x62, 0x20, 0x8B, 4, 0x4C];
+      if (!car.hev && b[0] === 0x22 && h.slice(2) === '208C') return [0x62, 0x20, 0x8C, 3, 0xF2];
       return no(b[0] === 0x22 ? 0x31 : 0x11);
     }
     // Golf, ostali moduli: TP2.0 na nivou CAN okvira. Nepotvrđeni okviri se ponavljaju kao u pravom modulu.
@@ -92,7 +95,7 @@
       if (c.startsWith('AT')) return 'OK';
       if (car.obd && tp.on) return tpFrames(c).filter(f => f[0] === crc).map(f => f[0] + hex(f[1])).join('\r') || 'NO DATA';
       if (car.obd) return old(c);
-      const m = MODULES.find(x => x.tx === tx), p = m && !missing.has(tx) ? uds(c) : null;
+      const m = car.modules.find(x => x.tx === tx), p = m && !missing.has(tx) ? uds(c) : null;
       if (!p) return 'NO DATA';
       const pad = a => m.rx + hex([...a, ...Array(8).fill(0xAA)].slice(0, 8));
       if (p.length < 8) return pad([p.length, ...p]);

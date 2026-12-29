@@ -30,9 +30,16 @@
       ['komfor', '46', 'Komfor modul', 0x21], ['vrata2', '52', 'Suvozačeva vrata', 0x23], ['svjetla', '55', 'Visina svjetala', 0x06], ['radio', '56', 'Radio', 0x52], ['vrata3', '62', 'Zadnja lijeva vrata', 0x24], ['vrata4', '72', 'Zadnja desna vrata', 0x25],
       ['parking', '76', 'Parking senzori', 0x2D], ['telefon', '77', 'Telefon', 0x5A]].map(([id, n, name, addr, ro]) => ({ id, n, name, addr, ro: !!ro, tp: true }))
   ];
+  // Superb iV (MQB hibrid): isti raspored kao Karoq, uz visokonaponske module. Oni su samo za čitanje.
+  const SUPERB_MODULES = [...MODULES,
+    { id: 'epogon', n: '51', name: 'Električni pogon', tx: '7E6', rx: '7EE', ro: true },
+    { id: 'baterija', n: '8C', name: 'Hibridna baterija', tx: '7E5', rx: '7ED', ro: true },
+    { id: 'punjac', n: 'C6', name: 'Punjač baterije', tx: '744', rx: '7AE', ro: true }
+  ];
   const CARS = {
     karoq: { id: 'karoq', name: 'Škoda Karoq', info: '2018, 1.6 TDI', wmi: 'TMB', obd: false, modules: MODULES },
-    golf5: { id: 'golf5', name: 'VW Golf 5', info: '2005, 1.9 TDI', wmi: 'WVW', obd: true, modules: GOLF_MODULES }
+    golf5: { id: 'golf5', name: 'VW Golf 5', info: '2005, 1.9 TDI', wmi: 'WVW', obd: true, modules: GOLF_MODULES },
+    superb: { id: 'superb', name: 'Škoda Superb iV', info: '2021, 1.4 TSI PHEV', wmi: 'TMB', obd: false, hev: true, modules: SUPERB_MODULES }
   };
 
   const u16 = b => b[0] * 256 + b[1];
@@ -48,7 +55,8 @@
     { pid: 0x0F, len: 1, name: 'Usisni zrak', unit: '°C', f: b => b[0] - 40, d: 0 },
     { pid: 0x46, len: 1, name: 'Vanjska temperatura', unit: '°C', f: b => b[0] - 40, d: 0 },
     { pid: 0x42, len: 2, name: 'Napon modula', unit: 'V', f: b => u16(b) / 1000, d: 1 },
-    { pid: 0x2F, len: 1, name: 'Gorivo u rezervoaru', unit: '%', f: b => b[0] / 2.55, d: 0 }
+    { pid: 0x2F, len: 1, name: 'Gorivo u rezervoaru', unit: '%', f: b => b[0] / 2.55, d: 0 },
+    { pid: 0x5B, len: 1, name: 'Hibridna baterija', unit: '%', f: b => b[0] / 2.55, d: 0 }
   ];
   // Nepotvrđeno: adrese s foruma, razlikuju se po verziji motora.
   const DPF = [
@@ -56,7 +64,23 @@
     { did: '208B', name: 'Čađ u DPF, adresa 208B' }, { did: '208C', name: 'Čađ u DPF, adresa 208C' }
   ];
 
+  // Hibridna baterija, modul 8C. Javno objavljene adrese za srodne VW modele (Passat GTE, e-Up), nepotvrđene na Superbu.
+  // Izvori se razilaze u mjerilu, pa se uzima ono koje daje moguću vrijednost; ako nijedno ne daje, prikaže se sirov odgovor.
+  const HV = [
+    { did: '028C', len: 1, name: 'Napunjenost (okvirno)', unit: '%', d: 0, lo: 0, hi: 102, f: [x => x / 2.5] },
+    { did: '1E3B', len: 2, name: 'Napon baterije', unit: 'V', d: 0, lo: 250, hi: 430, f: [x => x / 10, x => x / 4] },
+    { did: '1E3D', len: 2, name: 'Struja baterije', unit: 'A', d: 1, lo: -450, hi: 450, f: [x => x / 4 - 511] },
+    { did: '2A0B', len: 2, name: 'Temperatura baterije', unit: '°C', d: 0, lo: -40, hi: 80, f: [x => (x > 32767 ? x - 65536 : x) / 64] },
+    { did: '1E33', len: 2, name: 'Najviši napon ćelije', unit: 'V', d: 3, lo: 2.5, hi: 4.35, f: [x => x / 4096, x => x / 10000, x => x / 1000] },
+    { did: '1E34', len: 2, name: 'Najniži napon ćelije', unit: 'V', d: 3, lo: 2.5, hi: 4.35, f: [x => x / 4096, x => x / 10000, x => x / 1000] }
+  ];
+  function hvValue(k, b) {
+    if (b.length !== k.len) return null;
+    const x = b.reduce((s, v) => s * 256 + v, 0), v = k.f.map(f => f(x)).filter(y => y >= k.lo && y <= k.hi); return v.length === 1 ? v[0] : null;
+  }
+
   const DTC_TEXT = {
+    P0AA6: 'Visokonaponski sistem: slaba izolacija. Ne diraj narandžaste kablove, auto odvezi u servis', P0A80: 'Hibridna baterija: istrošena ili neispravna', P0A94: 'DC/DC pretvarač: slab rad', U0111: 'Nema veze s modulom hibridne baterije',
     P0016: 'Neusklađen položaj radilice i bregaste osovine', P0087: 'Prenizak pritisak goriva u raili', P0088: 'Previsok pritisak goriva u raili',
     P0101: 'Mjerač protoka zraka: vrijednost izvan opsega', P0102: 'Mjerač protoka zraka: prenizak signal', P0103: 'Mjerač protoka zraka: previsok signal',
     P0113: 'Senzor usisnog zraka: previsok signal', P0117: 'Senzor rashladne tečnosti: prenizak signal', P0118: 'Senzor rashladne tečnosti: previsok signal',
@@ -383,6 +407,8 @@
       if (await this.pid(pid(0x0D)) > 0) throw new CarError('Auto mora stajati.', 'SAFE');
       const v = await this.voltage();
       if (v < 11.8) throw new CarError('Napon akumulatora je prenizak (' + v.toFixed(1) + ' V).', 'SAFE');
+      // Hibrid stoji s ugašenim motorom i kad je spreman za vožnju. Tada ili pri punjenju napon je viši nego samo s kontaktom.
+      if (this.car.hev && v > 13.2) throw new CarError('Auto je spreman za vožnju (READY) ili se puni. Ugasi ga, isključi punjač i uključi samo kontakt.', 'SAFE');
       if (m.tp) return this.run(() => this._tp(m, async ask => { await ask('1089'); await ask('14FF00', true); }));
       if (m.obd) { await this.request0(m); return; }
       return this.run(async () => {
@@ -394,5 +420,5 @@
       });
     }
   }
-  root.Karoq = { CARS, parseVagDtcs, parseInstalled, parseLegacy, MODULES, ENGINE, PIDS, DPF, Car, CarError, guard, parseFrames, parseDtcs, dtcCode, hex };
+  root.Karoq = { CARS, parseVagDtcs, parseInstalled, parseLegacy, MODULES, ENGINE, PIDS, DPF, HV, hvValue, Car, CarError, guard, parseFrames, parseDtcs, dtcCode, hex };
 })(typeof window === 'undefined' ? globalThis : window);

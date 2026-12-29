@@ -183,7 +183,7 @@ class Body:
         """Tačka na površini: 'f' sprijeda (z,y), 'r' straga (z,y), 's' sa strane (x,y), 't' odozgo (x,z)."""
         t = np.linspace(0, 1, 4000)
         if view == 'f': Q = np.stack([t * 2 - .1, t * 0 + b, t * 0 + a], 1)
-        elif view == 'r': Q = np.stack([4.6 - t * 1.6, t * 0 + b, t * 0 + a], 1)
+        elif view == 'r': Q = np.stack([5.0 - t * 2.0, t * 0 + b, t * 0 + a], 1)
         elif view == 's': Q = np.stack([t * 0 + a, t * 0 + b, 1.1 - t], 1)
         else: Q = np.stack([t * 0 + a, 1.8 - t * 1.6, t * 0 + b], 1)
         i = np.argmax(s.f(*Q.T) < 0); return Q[i], s.normals(Q[i:i + 1])[0]

@@ -6,7 +6,9 @@
     golf5: { L: 4.204, R: .316, wx: [.880, 3.458], track: .772, paint: ['#1a2a45', .5, .30], look: .66,
       dots: { motor: [.55, .8, .1], kocnice: [.9, .55, .7], klima: [1.35, .9, 0], elektrika: [1.45, .72, .45], airbag: [1.65, .95, -.35], tabla: [1.5, 1.0, .35], gateway: [1.5, .62, .15], servo: [1.05, .5, .1], mjenjac: [.95, .55, -.25], stub: [1.7, .92, .35], imobilajzer: [1.62, .8, .35], vrata1: [1.95, .72, .84], vrata2: [1.95, .72, -.84], vrata3: [2.75, .72, .84], vrata4: [2.75, .72, -.84], svjetla: [.3, .74, .6], telefon: [1.75, .7, 0], komfor: [2.3, .75, .5], radio: [1.55, .82, 0], parking: [4.1, .55, .2] } },
     karoq: { L: 4.382, R: .345, wx: [.872, 3.510], track: .790, paint: ['#d9dfe6', .25, .28], look: .74,
-      dots: { motor: [.55, .95, .1], mjenjac: [.95, .62, -.2], kocnice: [.9, .6, .72], klima: [1.35, 1.0, 0], elektrika: [1.45, .82, .5], parking: [4.28, .62, .25], acc: [.05, .6, 0], airbag: [1.65, 1.05, -.38], stub: [1.72, 1.05, .38], tabla: [1.5, 1.12, .38], gateway: [1.5, .7, .15], vrata1: [2.0, .85, .86], servo: [1.05, .55, .1], vrata2: [2.0, .85, -.86], media: [1.55, .98, 0], kamera: [1.72, 1.4, 0] } }
+      dots: { motor: [.55, .95, .1], mjenjac: [.95, .62, -.2], kocnice: [.9, .6, .72], klima: [1.35, 1.0, 0], elektrika: [1.45, .82, .5], parking: [4.28, .62, .25], acc: [.05, .6, 0], airbag: [1.65, 1.05, -.38], stub: [1.72, 1.05, .38], tabla: [1.5, 1.12, .38], gateway: [1.5, .7, .15], vrata1: [2.0, .85, .86], servo: [1.05, .55, .1], vrata2: [2.0, .85, -.86], media: [1.55, .98, 0], kamera: [1.72, 1.4, 0] } },
+    superb: { L: 4.862, R: .334, wx: [.945, 3.781], track: .792, paint: ['#59626d', .55, .28], look: .66,
+      dots: { motor: [.6, .85, .1], mjenjac: [1.05, .55, -.2], kocnice: [.95, .58, .73], klima: [1.55, .92, 0], elektrika: [1.65, .74, .5], parking: [4.76, .5, .25], acc: [.05, .33, 0], airbag: [1.9, .95, -.38], stub: [1.95, .95, .38], tabla: [1.72, 1.0, .38], gateway: [1.7, .6, .15], vrata1: [2.25, .75, .87], servo: [1.15, .48, .1], vrata2: [2.25, .75, -.87], media: [1.75, .88, 0], kamera: [1.98, 1.28, 0], epogon: [.8, .62, -.3], baterija: [3.35, .4, 0], punjac: [.35, .6, -.45] } }
   };
 
   function materials(c, lit) {
@@ -45,7 +47,7 @@
     const p = new THREE.PMREMGenerator(r), t = p.fromScene(s, .004).texture; p.dispose(); return t;
   }
   // Skripta umjesto fetch: radi i kad se stranica otvori direktno iz fajla.
-  const files = {}, load = id => files[id] ||= new Promise((ok, no) => { if (root.CarMesh && root.CarMesh[id]) return ok(); const s = document.createElement('script'); s.src = (Car3D.base || '') + 'mesh-' + id + '.js?v=8'; s.onload = ok; s.onerror = () => { delete files[id]; s.remove(); no(new Error('Model auta nije učitan')); }; document.head.append(s); });
+  const files = {}, load = id => files[id] ||= new Promise((ok, no) => { if (root.CarMesh && root.CarMesh[id]) return ok(); const s = document.createElement('script'); s.src = (Car3D.base || '') + 'mesh-' + id + '.js?v=9'; s.onload = ok; s.onerror = () => { delete files[id]; s.remove(); no(new Error('Model auta nije učitan')); }; document.head.append(s); });
 
   function create(canvas, onPick) {
     let r; try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); } catch (e) { return null; }

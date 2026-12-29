@@ -1,14 +1,14 @@
 {
 'use strict';
-const { CARS, PIDS, DPF, Car, SimLink, bleLink } = Karoq;
+const { CARS, PIDS, DPF, HV, hvValue, Car, SimLink, bleLink } = Karoq;
 const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('karoq.' + k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('karoq.' + k, JSON.stringify(v)); } catch (e) { /* bez trajne memorije */ } } };
 const FN_K = [['kazaljke', 'Kazaljke pri paljenju', 'Kazaljke prođu cijelu skalu kad daš kontakt.'], ['zakljucaj', 'Automatsko zaključavanje', 'Vrata se zaključaju u vožnji i otključaju kad izvadiš ključ.'], ['prozori', 'Prozori na daljinski', 'Držanjem tipke otvaraš i zatvaraš prozore.'],
   ['zmigavac', 'Broj treptaja žmigavca', 'Kratki dodir da 3, 4 ili 5 treptaja.'], ['dnevna', 'Dnevna svjetla', 'Ponašanje dnevnih svjetala.'], ['startstop', 'Start/Stop pamti postavku', 'Ostane isključen ako si ga isključio/la.'], ['servis', 'Reset servisa', 'Poništavanje servisnog intervala nakon zamjene ulja.']];
-const FN_ALL = { karoq: FN_K, golf5: [['prozori', 'Prozori na daljinski', 'Držanjem tipke otvaraš i zatvaraš prozore.'], ['zakljucaj', 'Automatsko zaključavanje', 'Vrata se zaključaju u vožnji i otključaju kad izvadiš ključ.'], ['potvrda', 'Potvrda zaključavanja', 'Žmigavci ili sirena potvrde da je auto zaključan.'],
+const FN_ALL = { karoq: FN_K, superb: FN_K, golf5: [['prozori', 'Prozori na daljinski', 'Držanjem tipke otvaraš i zatvaraš prozore.'], ['zakljucaj', 'Automatsko zaključavanje', 'Vrata se zaključaju u vožnji i otključaju kad izvadiš ključ.'], ['potvrda', 'Potvrda zaključavanja', 'Žmigavci ili sirena potvrde da je auto zaključan.'],
   ['dnevna', 'Dnevna svjetla', 'Svjetla se pale zajedno s motorom.'], ['coming', 'Coming home / leaving home', 'Svjetla ostanu upaljena kad izađeš. Ovisi o modulu i prekidaču.'], ['skretanje', 'Maglenke u krivini', 'Maglenka se pali pri skretanju. Podržavaju samo neki moduli.'],
   ['led', 'Provjera sijalica za LED', 'Bez lažnih upozorenja nakon ugradnje LED sijalica. Ovisi o modulu.'], ['servis', 'Reset servisa', 'Poništavanje servisnog intervala nakon zamjene ulja.'], ['tempomat', 'Tempomat', 'Tek nakon ugradnje ručice, ako ga motor podržava.']] };
-const INFO = { karoq: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje bude provjereno na tvom Karoqu.', golf5: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje modula bude provjereno na tvom Golfu.' };
+const INFO = { superb: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje bude provjereno na tvom Superbu.', karoq: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje bude provjereno na tvom Karoqu.', golf5: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje modula bude provjereno na tvom Golfu.' };
 let car = null, link = null, busy = false, live = false, tab = 0, res = {}, hist = store.get('hist', []), prof = CARS[store.get('car', 'karoq')] || CARS.karoq, MODULES = prof.modules, FN = FN_ALL[prof.id], wish = [], view = null, lines = [], sup = null, vals = {}, rec = null, lock = null, rides = store.get('rides', []);
 
 const log = (d, s) => { lines.push(new Date().toTimeString().slice(0, 8) + ' ' + d + ' ' + s); if (lines.length > 3000) lines.splice(0, 500); if (tab === 3) $('log').value = lines.join('\n'); };
@@ -18,7 +18,7 @@ function buttons() {
   const on = !!car;
   $('bBle').hidden = $('bSim').hidden = on; $('bOff').hidden = !on; $('bEng').hidden = !(on && link.sim);
   $('bBle').disabled = $('bSim').disabled = busy; $('pick').disabled = on || busy;
-  $('bScan').disabled = $('bDpf').disabled = $('bCod').disabled = !on || busy || live; $('bLive').disabled = !on || (busy && !live);
+  $('bScan').disabled = $('bHv').disabled = $('bDpf').disabled = $('bCod').disabled = !on || busy || live; $('bLive').disabled = !on || (busy && !live);
   if (rec) $('bLive').disabled = true; $('bRec').disabled = !on || (busy && !rec); $('bRec').textContent = rec ? 'Zaustavi snimanje' : 'Snimi vožnju';
   document.querySelectorAll('[data-clear]').forEach(b => b.disabled = !on || busy || live);
 }
@@ -111,7 +111,7 @@ $('bScan').onclick = async () => {
 $('mods').onclick = async e => {
   const id = e.target.dataset.clear; if (!id || busy || live) return;
   const m = MODULES.find(x => x.id === id), c = car;
-  if (!await ask('Obrisati greške?', `Modul: ${m.name}. Kodovi ostaju u historiji. Brisanje ne popravlja kvar, pa se greška može vratiti. Motor mora biti ugašen, a kontakt uključen.`, 'Obriši greške')) return;
+  if (!await ask('Obrisati greške?', `Modul: ${m.name}. Kodovi ostaju u historiji. Brisanje ne popravlja kvar, pa se greška može vratiti. ${prof.hev ? 'Auto ne smije biti spreman za vožnju (READY) ni priključen na punjač. Uključi samo kontakt.' : 'Motor mora biti ugašen, a kontakt uključen.'}`, 'Obriši greške')) return;
   if (car !== c || busy) return;
   busy = true; buttons();
   try {
@@ -235,6 +235,17 @@ $('bDpf').onclick = async () => {
   for (const d of DPF) { let t; try { const b = await c.did(d.did); t = b.length === 2 ? ((b[0] * 256 + b[1]) / 100).toFixed(2) + ' g?' : 'sirovo ' + Karoq.hex(b); } catch (e) { t = 'nema odgovora'; } if (car !== c) return; out.push(`<div class="v"><div>${d.name}</div><strong>${esc(t)}</strong></div>`); }
   $('dpf').innerHTML = out.join(''); busy = false; buttons();
 };
+$('bHv').onclick = async () => {
+  const c = car, m = MODULES.find(x => x.id === 'baterija'), out = [], got = {}; busy = true; buttons(); msg('');
+  const tile = (n, t, s = '') => out.push(`<div class="v"><div>${n}${s && `<small>${s}</small>`}</div><strong>${esc(t)}</strong></div>`);
+  for (const k of HV) {
+    let t; try { const b = await c.did(k.did, m), v = got[k.did] = hvValue(k, b); t = v == null ? 'sirovo ' + Karoq.hex(b) : num(v, k.d, k.unit); } catch (e) { if (car !== c) return; t = 'nema odgovora'; if (e.code === 'BUS') { msg(e.message, true); break; } }
+    if (car !== c) return; tile(k.name, t);
+  }
+  if (got['1E3B'] != null && got['1E3D'] != null) tile('Snaga', num(Math.abs(got['1E3B'] * got['1E3D'] / 1000), 1, 'kW'), got['1E3D'] < 0 ? 'baterija se prazni' : 'baterija se puni');
+  if (got['1E33'] != null && got['1E34'] != null) tile('Razlika među ćelijama', num((got['1E33'] - got['1E34']) * 1000, 0, 'mV'));
+  $('hv').innerHTML = out.join(''); busy = false; buttons();
+};
 $('bCod').onclick = async () => {
   const c = car, out = []; busy = true; buttons();
   let have = null;
@@ -263,7 +274,7 @@ for (let i = 0; i < 4; i++) $('n' + i).onclick = () => { go(i); $('t' + i).scrol
 const HINT = () => prof.name + ' ' + prof.info + '. Prevuci da okreneš.';
 function setCar(id) {
   prof = CARS[id]; MODULES = prof.modules; FN = FN_ALL[id]; res = {}; vals = {}; sup = null; store.set('car', id);
-  $('c-' + id).checked = true; $('dpfBox').hidden = prof.obd; $('dpf').innerHTML = '';
+  $('c-' + id).checked = true; $('dpfBox').hidden = prof.obd || !!prof.hev; $('hvBox').hidden = !prof.hev; $('dpf').innerHTML = $('hv').innerHTML = '';
   $('hint').textContent = view ? HINT() : prof.name + ' ' + prof.info; $('car').setAttribute('aria-label', '3D prikaz: ' + prof.name);
   if (view) view.setCar(id).catch(e => { log('!', '3D: ' + e.message); if (prof.id === id) $('hint').textContent = prof.name + '. 3D model nije učitan, ostalo radi normalno.'; }); drawWish(); drawMods(); drawLive();
 }

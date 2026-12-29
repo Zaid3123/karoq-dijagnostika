@@ -132,3 +132,19 @@ test('svi fajlovi nose istu verziju', () => {
   const fs = require('node:fs'), d = require('node:path').join(__dirname, '..') + '/', h = fs.readFileSync(d + 'index.html', 'utf8'), v = /name="verzija" content="(\d+)"/.exec(h)[1];
   const s = [...h.matchAll(/<script src="([^"]+)"/g)].map(x => x[1]); a.ok(s.length >= 7 && s.every(x => x.endsWith('.js?v=' + v))); a.ok(fs.readFileSync(d + 'car3d.js', 'utf8').includes(".js?v=" + v + "'"));
 });
+const S = K.CARS.superb, SM = id => S.modules.find(m => m.id === id);
+test('Superb: visokonaponski moduli se samo čitaju, bez dvostrukih adresa', async () => {
+  for (const id of ['epogon', 'baterija', 'punjac']) { a.ok(SM(id).ro); a.throws(() => K.guard('14FFFFFF', SM(id), true), /dozvoljena/); a.throws(() => K.guard('1003', SM(id), true), /dozvoljena/); }
+  a.equal(new Set(S.modules.map(m => m.tx)).size, S.modules.length); a.equal(new Set(S.modules.map(m => m.rx)).size, S.modules.length); a.ok(!K.MODULES.some(m => m.id === 'baterija'));
+  const c = new K.Car(K.SimLink(S, 0), () => {}, S); await c.init();
+  a.deepEqual((await c.dtcs(SM('motor'))).map(x => x.code), ['P0420']); a.equal((await c.dtcs(SM('punjac')))[0].code, 'U0111'); await a.rejects(c.clear(SM('punjac')), /samo čita/);
+  const v = []; for (const k of K.HV) v.push(+K.hvValue(k, await c.did(k.did, SM('baterija'))).toFixed(2)); a.deepEqual(v, [62, 352, -8, 22, 3.71, 3.69]);
+  await c.clear(SM('motor')); a.deepEqual(await c.dtcs(SM('motor')), []);
+});
+test('hibridna baterija: oba poznata mjerila napona i nemoguće vrijednosti', () => {
+  const k = K.HV[1]; a.equal(K.hvValue(k, [0x0D, 0xC0]), 352); a.equal(K.hvValue(k, [0x05, 0x80]), 352); a.equal(K.hvValue(k, [0, 0]), null); a.equal(K.hvValue(k, [0xFF, 0xFF]), null); a.equal(K.hvValue(k, [1]), null);
+});
+test('Superb: brisanje se odbija u režimu READY i s ugašenim motorom', async () => {
+  const l = K.SimLink(S, 0), sent = [], w = l.write; l.write = x => { sent.push(x.trim()); return w(x); }; const c = new K.Car(l, () => {}, S); await c.init(); c.voltage = async () => 14.2;
+  await a.rejects(c.clear(SM('motor')), /READY/); a.ok(!sent.includes('14FFFFFF'));
+});
