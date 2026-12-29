@@ -196,11 +196,14 @@
   }
 
   function dtcCode(a, b) { return 'PCBU'[a >> 6] + ((a >> 4) & 3) + (a & 15).toString(16).toUpperCase() + b.toString(16).padStart(2, '0').toUpperCase(); }
+  // Bitovi statusa koji znače da se kvar desio. Bez njih je kod samo nabrojan (test nije završen ili je prošao).
+  const FAILED = 0xAF;
   function parseDtcs(p) {
     if (p[0] !== 0x59 || p[1] !== 2 || (p.length - 3) % 4) throw new CarError('Neočekivan odgovor s greškama', 'FORMAT');
-    const r = [];
+    const r = Object.defineProperty([], 'skipped', { value: 0, writable: true });
     for (let i = 3; i < p.length; i += 4) {
       const code = dtcCode(p[i], p[i + 1]), s = p[i + 3];
+      if (!(s & FAILED)) { r.skipped++; continue; }
       r.push({ code, sub: hex([p[i + 2]]), status: s, state: s & 1 ? 'aktivna' : s & 8 ? 'memorisana' : s & 4 ? 'na čekanju' : 'ranija', text: DTC_TEXT[code] || '' });
     }
     return r;
@@ -398,7 +401,9 @@
         return r;
       }
       if (m.tp) return this.run(() => this._tpRead(m, async ask => { await ask('1089'); return parseVagDtcs(await ask('1802FF00')); }));
-      return parseDtcs(await this.request(m, '1902AE'));
+      const r = parseDtcs(await this.request(m, '1902AE'));
+      if (r.skipped) this.log('i', m.name + ': preskočeno kodova bez kvara: ' + r.skipped);
+      return r;
     }
     async clear(m) {
       if (m.ro) throw new CarError('U ovom modulu program greške samo čita.', 'GUARD');

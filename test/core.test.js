@@ -148,3 +148,9 @@ test('Superb: brisanje se odbija u režimu READY i s ugašenim motorom', async (
   const l = K.SimLink(S, 0), sent = [], w = l.write; l.write = x => { sent.push(x.trim()); return w(x); }; const c = new K.Car(l, () => {}, S); await c.init(); c.voltage = async () => 14.2;
   await a.rejects(c.clear(SM('motor')), /READY/); a.ok(!sent.includes('14FFFFFF'));
 });
+test('kodovi koje je modul samo nabrojao, a kvar se nije desio, nisu greške', () => {
+  const list = [[0x04, 0x20, 0, 0x50], [0x01, 0x01, 0, 0x40], [0x01, 0x02, 0, 0x00], [0x01, 0x13, 0, 0x10]].flat();
+  a.deepEqual(K.parseDtcs([0x59, 2, 0xFF, ...list]), []);
+  const r = K.parseDtcs([0x59, 2, 0xFF, ...list, 0x02, 0x99, 0, 0x28, 0x24, 0x63, 0, 0x2F, 0x04, 0x01, 0, 0x04, 0x33, 0x33, 0, 0x20, 0x33, 0x34, 0, 0x01]);
+  a.deepEqual(r.map(x => [x.code, x.state]), [['P0299', 'memorisana'], ['P2463', 'aktivna'], ['P0401', 'na čekanju'], ['P3333', 'ranija'], ['P3334', 'aktivna']]); a.equal(r.skipped, 4);
+});

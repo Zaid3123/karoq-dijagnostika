@@ -9,7 +9,7 @@ const FN_ALL = { karoq: FN_K, superb: FN_K, golf5: [['prozori', 'Prozori na dalj
   ['dnevna', 'Dnevna svjetla', 'Svjetla se pale zajedno s motorom.'], ['coming', 'Coming home / leaving home', 'Svjetla ostanu upaljena kad izađeš. Ovisi o modulu i prekidaču.'], ['skretanje', 'Maglenke u krivini', 'Maglenka se pali pri skretanju. Podržavaju samo neki moduli.'],
   ['led', 'Provjera sijalica za LED', 'Bez lažnih upozorenja nakon ugradnje LED sijalica. Ovisi o modulu.'], ['servis', 'Reset servisa', 'Poništavanje servisnog intervala nakon zamjene ulja.'], ['tempomat', 'Tempomat', 'Tek nakon ugradnje ručice, ako ga motor podržava.']] };
 const INFO = { superb: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje bude provjereno na tvom Superbu.', karoq: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje bude provjereno na tvom Karoqu.', golf5: 'Ova verzija ne mijenja postavke auta. Označi šta želiš, pa se te funkcije dodaju nakon što čitanje modula bude provjereno na tvom Golfu.' };
-let car = null, link = null, busy = false, live = false, tab = 0, res = {}, hist = store.get('hist', []), prof = CARS[store.get('car', 'karoq')] || CARS.karoq, MODULES = prof.modules, FN = FN_ALL[prof.id], wish = [], view = null, lines = [], sup = null, vals = {}, rec = null, lock = null, rides = store.get('rides', []);
+let car = null, link = null, busy = false, live = false, tab = 0, res = {}, hist = store.get('hist', []), prof = CARS[store.get('car', 'karoq')] || CARS.karoq, MODULES = prof.modules, FN = FN_ALL[prof.id], wish = [], view = null, lines = store.get('log', []), sup = null, vals = {}, rec = null, lock = null, rides = store.get('rides', []);
 
 const log = (d, s) => { lines.push(new Date().toTimeString().slice(0, 8) + ' ' + d + ' ' + s); if (lines.length > 3000) lines.splice(0, 500); if (tab === 3) $('log').value = lines.join('\n'); };
 function msg(t, bad) { $('msg').hidden = !t; $('msg').className = bad ? 'bad' : ''; $('msg').firstElementChild.textContent = t || ''; }
@@ -42,9 +42,13 @@ function drawMods() {
   drawCar(); buttons();
 }
 function drawHist() {
-  $('hist').innerHTML = hist.length ? hist.map(h => `<details><summary><b>${esc(h.type)}</b> <span class="mut">${esc(h.car || 'Škoda Karoq')}, ${esc(new Date(h.t).toLocaleString('bs'))}${h.sim ? ', simulator' : ''}</span></summary>${h.mods.length ? h.mods.map(m => `<p style="margin-top:12px"><b>${esc(m.name)}</b></p>${m.k ? codHtml(m.k) : m.d.map(dtcHtml).join('')}`).join('') : '<p class="mut">Bez grešaka u modulima koji su odgovorili.</p>'}</details>`).join('') : '<p class="mut" style="margin-bottom:16px">Ovdje se čuva svako čitanje i svako brisanje grešaka.</p>';
+  $('hist').innerHTML = hist.length ? hist.map((h, i) => `<details><summary><b>${esc(h.type)}</b> <span class="mut">${esc(h.car || 'Škoda Karoq')}, ${esc(new Date(h.t).toLocaleString('bs'))}${h.sim ? ', simulator' : ''}</span></summary>${h.mods.length ? h.mods.map(m => `<p style="margin-top:12px"><b>${esc(m.name)}</b></p>${m.k ? codHtml(m.k) : m.d.map(dtcHtml).join('')}`).join('') : '<p class="mut">Bez grešaka u modulima koji su odgovorili.</p>'}${h.mods.some(m => m.d) ? `<div class="row"><button data-rep="${i}">Kopiraj ovo čitanje</button></div>` : ''}</details>`).join('') : '<p class="mut" style="margin-bottom:16px">Ovdje se čuva svako čitanje i svako brisanje grešaka.</p>';
 }
-function save(type, mods) { hist.unshift({ t: Date.now(), car: prof.name, type, sim: link.sim, mods }); { let n = 0; hist = hist.filter(h => h.type === 'Kopija kodiranja' && !h.sim || n++ < 60); } // prave kopije kodiranja se ne izbacuju
+// Tekst za slanje: uz svaki kod ide i sirovi status iz modula, bez broja šasije.
+const report = h => [`${h.type}, ${h.car || 'Škoda Karoq'}, ${new Date(h.t).toLocaleString('bs')}${h.sim ? ', simulator' : ''}, verzija ${$('ver').textContent.replace(/\D/g, '')}`, ...h.mods.filter(m => m.d).map(m => `${m.name} (${m.d.length}): ` + m.d.map(d => `${d.code}${d.sub ? '-' + d.sub : ''}${d.status == null ? '' : '/' + Karoq.hex([d.status])} ${d.state}`).join('; '))].join('\n');
+$('hist').onclick = e => { const i = e.target.dataset.rep; if (i != null) copy(report(hist[i])); };
+const keepLog = () => store.set('log', lines.slice(-1500)); addEventListener('pagehide', keepLog);
+function save(type, mods) { keepLog(); hist.unshift({ t: Date.now(), car: prof.name, type, sim: link.sim, mods }); { let n = 0; hist = hist.filter(h => h.type === 'Kopija kodiranja' && !h.sim || n++ < 60); } // prave kopije kodiranja se ne izbacuju
   store.set('hist', hist); drawHist(); }
 
 function drawLive() {
