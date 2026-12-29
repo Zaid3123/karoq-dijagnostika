@@ -1,6 +1,6 @@
 {
 'use strict';
-const { CARS, PIDS, DPF, HV, hvValue, Car, SimLink, bleLink } = Karoq;
+const { CARS, PIDS, DPF, HV, hvValue, fixOld, Car, SimLink, bleLink } = Karoq;
 const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('karoq.' + k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('karoq.' + k, JSON.stringify(v)); } catch (e) { /* bez trajne memorije */ } } };
 const FN_K = [['kazaljke', 'Kazaljke pri paljenju', 'Kazaljke prođu cijelu skalu kad daš kontakt.'], ['zakljucaj', 'Automatsko zaključavanje', 'Vrata se zaključaju u vožnji i otključaju kad izvadiš ključ.'], ['prozori', 'Prozori na daljinski', 'Držanjem tipke otvaraš i zatvaraš prozore.'],
@@ -30,7 +30,10 @@ function drawCar() {
   for (const m of MODULES) { const r = res[m.id]; if (r && r.d) d[m.id] = r.d.length ? 'bad' : 'ok'; }
   view.setDots(d); view.setLit(!!(link && link.sim && link.state.engine));
 }
-const dtcHtml = d => `<div class="dtc"><b>${esc(d.code)}</b><span class="${d.state === 'aktivna' ? 'bad' : 'mut'}">${esc(d.state)}${d.sub ? ', podtip ' + esc(d.sub) : ''}</span><p>${esc(d.text || 'Nema opisa u programu. Potraži kod uz ime svog auta.')}</p></div>`;
+const split = a => ({ d: a.filter(x => !x.weak), w: a.filter(x => x.weak) }); // w: modul ih je naveo, ali kvar nije potvrđen
+const weakHtml = w => w && w.length ? `<details class="wk"><summary>Nepotvrđeno: ${w.length}</summary><p class="mut">Modul je naveo ove kodove, ali ih nije sačuvao kao grešku. Ne računaju se.</p><p class="mut">${esc(w.map(x => x.code).join(', '))}</p></details>` : '';
+hist = hist.map(h => ({ ...h, mods: h.mods.map(m => m.d ? { ...m, ...split([...m.d, ...(m.w || [])].map(fixOld)) } : m) }));
+const dtcHtml = d => `<div class="dtc"><b>${esc(d.code)}</b><span class="${d.state === 'aktivna' ? 'bad' : 'mut'}">${esc(d.state)}${d.sub ? ', podtip ' + esc(d.sub) : ''}</span><p>${esc(d.text || 'Još nemam potvrđen opis za ovaj broj.')}</p></div>`;
 const codHtml = k => `<div class="dtc"><p>Dio ${esc(k.part || 'nepoznat')}, softver ${esc(k.sw || 'nepoznat')}</p><p style="overflow-wrap:anywhere">${k.code ? 'Kodiranje: ' + esc(k.code) : 'Modul nije dao kodiranje.'}</p>${k.raw ? `<p class="mut" style="overflow-wrap:anywhere">Cijeli zapis: ${esc(k.raw)}</p>` : ''}</div>`;
 function drawMods() {
   const hit = m => res[m.id] && res[m.id].d && res[m.id].d.length ? 0 : 1; // moduli s greškom idu na vrh, ostali u zbijenu mrežu
@@ -38,17 +41,18 @@ function drawMods() {
     if (r && r.wait) s = 'Čitam…';
     else if (r && r.e) s = r.e;
     else if (r && r.d) { const n = r.d.length; s = n ? (n === 1 ? '1 greška' : 'Grešaka: ' + n) : 'Bez grešaka'; c = n ? 'bad' : 'good'; if (n) x = r.d.map(dtcHtml).join('') + (m.ro ? '<p class="mut" style="margin-top:8px">Sigurnosni modul: program ovdje greške samo čita.</p>' : `<div class="row"><button data-clear="${m.id}">Obriši greške u ovom modulu</button></div>`); }
-    return `<div class="mod${x ? ' hit' : ''}" id="m-${m.id}"><div><h3>${m.n} ${m.name}</h3><span class="${c}">${esc(s)}</span></div>${x}</div>`; }).join('');
+    if (r) x += weakHtml(r.w);
+    return `<div class="mod${r && r.d && r.d.length ? ' hit' : ''}" id="m-${m.id}"><div><h3>${m.n} ${m.name}</h3><span class="${c}">${esc(s)}</span></div>${x}</div>`; }).join('');
   drawCar(); buttons();
 }
 function drawHist() {
-  $('hist').innerHTML = hist.length ? hist.map((h, i) => `<details><summary><b>${esc(h.type)}</b> <span class="mut">${esc(h.car || 'Škoda Karoq')}, ${esc(new Date(h.t).toLocaleString('bs'))}${h.sim ? ', simulator' : ''}</span></summary>${h.mods.length ? h.mods.map(m => `<p style="margin-top:12px"><b>${esc(m.name)}</b></p>${m.k ? codHtml(m.k) : m.d.map(dtcHtml).join('')}`).join('') : '<p class="mut">Bez grešaka u modulima koji su odgovorili.</p>'}${h.mods.some(m => m.d) ? `<div class="row"><button data-rep="${i}">Kopiraj ovo čitanje</button></div>` : ''}</details>`).join('') : '<p class="mut" style="margin-bottom:16px">Ovdje se čuva svako čitanje i svako brisanje grešaka.</p>';
+  $('hist').innerHTML = hist.length ? hist.map((h, i) => `<details><summary><b>${esc(h.type)}</b> <span class="mut">${esc(h.car || 'Škoda Karoq')}, ${esc(new Date(h.t).toLocaleString('bs'))}${h.sim ? ', simulator' : ''}</span></summary>${h.mods.length ? h.mods.map(m => `<p style="margin-top:12px"><b>${esc(m.name)}</b></p>${m.k ? codHtml(m.k) : m.d.map(dtcHtml).join('') + weakHtml(m.w)}`).join('') : '<p class="mut">Bez grešaka u modulima koji su odgovorili.</p>'}${h.mods.some(m => m.d) ? `<div class="row"><button data-rep="${i}">Kopiraj ovo čitanje</button></div>` : ''}</details>`).join('') : '<p class="mut" style="margin-bottom:16px">Ovdje se čuva svako čitanje i svako brisanje grešaka.</p>';
 }
 // Tekst za slanje: uz svaki kod ide i sirovi status iz modula, bez broja šasije.
-const report = h => [`${h.type}, ${h.car || 'Škoda Karoq'}, ${new Date(h.t).toLocaleString('bs')}${h.sim ? ', simulator' : ''}, verzija ${$('ver').textContent.replace(/\D/g, '')}`, ...h.mods.filter(m => m.d).map(m => `${m.name} (${m.d.length}): ` + m.d.map(d => `${d.code}${d.sub ? '-' + d.sub : ''}${d.status == null ? '' : '/' + Karoq.hex([d.status])} ${d.state}`).join('; '))].join('\n');
+const report = h => [`${h.type}, ${h.car || 'Škoda Karoq'}, ${new Date(h.t).toLocaleString('bs')}${h.sim ? ', simulator' : ''}, čitano verzijom ${h.ver || 'do 10'}`, ...h.mods.filter(m => m.d).map(m => `${m.name} (${m.d.length}${m.w && m.w.length ? ' + nepotvrđeno ' + m.w.length : ''}): ` + [...m.d, ...(m.w || [])].map(d => `${d.code}${d.hex ? ' [' + d.hex + ']' : d.sub ? '-' + d.sub : ''}${d.status == null ? '' : '/' + Karoq.hex([d.status])} ${d.state}`).join('; '))].join('\n');
 $('hist').onclick = e => { const i = e.target.dataset.rep; if (i != null) copy(report(hist[i])); };
 const keepLog = () => store.set('log', lines.slice(-1500)); addEventListener('pagehide', keepLog);
-function save(type, mods) { keepLog(); hist.unshift({ t: Date.now(), car: prof.name, type, sim: link.sim, mods }); { let n = 0; hist = hist.filter(h => h.type === 'Kopija kodiranja' && !h.sim || n++ < 60); } // prave kopije kodiranja se ne izbacuju
+function save(type, mods) { keepLog(); hist.unshift({ t: Date.now(), car: prof.name, type, sim: link.sim, ver: document.querySelector('meta[name=verzija]').content, mods }); { let n = 0; hist = hist.filter(h => h.type === 'Kopija kodiranja' && !h.sim || n++ < 60); } // prave kopije kodiranja se ne izbacuju
   store.set('hist', hist); drawHist(); }
 
 function drawLive() {
@@ -104,13 +108,13 @@ $('bScan').onclick = async () => {
     if (m.tp && i === 1) { msg('Tražim ugrađene module…'); try { have = await findModules(c); } catch (e) { if (car === c) { busy = false; drawMods(); msg(e.message, true); } return; } if (car !== c) return; msg(''); }
     if (have && m.tp && !have.has(m.n)) { res[m.id] = { e: 'Nije ugrađen' }; continue; }
     res[m.id] = { wait: true }; drawMods();
-    try { res[m.id] = { d: await c.dtcs(m) }; } catch (e) { if (car !== c) return; res[m.id] = { e: e.code === 'NODATA' && !m.obd ? 'Ne odgovara ili nije ugrađen' : e.message }; if (e.code === 'BUS' && !m.obd) { msg(e.message, true); break; } }
+    try { res[m.id] = split(await c.dtcs(m)); } catch (e) { if (car !== c) return; res[m.id] = { e: e.code === 'NODATA' && !m.obd ? 'Ne odgovara ili nije ugrađen' : e.message }; if (e.code === 'BUS' && !m.obd) { msg(e.message, true); break; } }
     if (car !== c) return;
   }
   busy = false; drawMods();
   const ok = MODULES.filter(m => res[m.id] && res[m.id].d), bad = ok.filter(m => res[m.id].d.length);
   if (!ok.length) return msg('Nijedan modul nije odgovorio. Provjeri je li kontakt uključen.', true);
-  save('Čitanje grešaka', bad.map(m => ({ name: m.name, d: res[m.id].d }))); msg(`Odgovorilo modula: ${ok.length}. S greškama: ${bad.length}.`);
+  save('Čitanje grešaka', ok.filter(m => res[m.id].d.length || res[m.id].w.length).map(m => ({ name: m.name, ...res[m.id] }))); msg(`Odgovorilo modula: ${ok.length}. S greškama: ${bad.length}.`);
 };
 $('mods').onclick = async e => {
   const id = e.target.dataset.clear; if (!id || busy || live) return;
@@ -119,7 +123,7 @@ $('mods').onclick = async e => {
   if (car !== c || busy) return;
   busy = true; buttons();
   try {
-    save('Prije brisanja', [{ name: m.name, d: res[id].d }]); await c.clear(m); res[id] = { d: await c.dtcs(m) };
+    save('Prije brisanja', [{ name: m.name, ...res[id] }]); await c.clear(m); res[id] = split(await c.dtcs(m));
     msg(res[id].d.length ? 'Neke greške su ostale ili su se odmah vratile.' : `${m.name}: greške su obrisane.`, !!res[id].d.length);
   } catch (x) { if (car !== c) return; msg('Brisanje nije potvrđeno. ' + x.message + ' Pročitaj greške ponovo.', true); }
   if (car === c) { busy = false; drawMods(); }

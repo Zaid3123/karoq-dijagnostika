@@ -196,17 +196,26 @@
   }
 
   function dtcCode(a, b) { return 'PCBU'[a >> 6] + ((a >> 4) & 3) + (a & 15).toString(16).toUpperCase() + b.toString(16).padStart(2, '0').toUpperCase(); }
-  // Bitovi statusa koji znače da se kvar desio. Bez njih je kod samo nabrojan (test nije završen ili je prošao).
-  const FAILED = 0xAF;
+  // Noviji VW moduli (UDS) ne šalju P-kodove, nego trobajtni VW broj. Isti broj, decimalno, prikazuju VCDS i ODIS.
+  // Potvrđeno na Superbu iV: 031E02 = 204290, FFFF34 = 16777012. Opisi samo za brojeve nađene u javnim izvorima.
+  const KOM = 'Funkcija je bila ograničena jer je prekinuta komunikacija s drugim modulom';
+  const UDS_TEXT = {
+    204290: 'Slaba baterija u ključu 1', 204546: 'Slaba baterija u ključu 2', 16401: 'Upozorenje za pritisak u gumama. Provjeri pritisak, pa u meniju auta sačuvaj novi',
+    1048836: 'Ventilator kabine je bio smanjen radi štednje struje', 16777010: KOM, 16777012: KOM, 16777018: KOM, 16777020: KOM
+  };
+  // Status po UDS standardu. Bez ijednog bita iz FAILED kod je samo nabrojan. Bez bita iz STORED (prisutna, na čekanju, potvrđena, lampica) kvar nije potvrđen.
+  const FAILED = 0xAF, STORED = 0x8D;
+  function udsDtc(n, s) { return { code: String(n), hex: n.toString(16).padStart(6, '0').toUpperCase(), sub: '', status: s, weak: !(s & STORED), state: s & 1 ? 'aktivna' : s & 8 ? 'memorisana' : s & 4 ? 'na čekanju' : s & 128 ? 'upozorenje' : 'nepotvrđena', text: UDS_TEXT[n] || '' }; }
   function parseDtcs(p) {
     if (p[0] !== 0x59 || p[1] !== 2 || (p.length - 3) % 4) throw new CarError('Neočekivan odgovor s greškama', 'FORMAT');
     const r = Object.defineProperty([], 'skipped', { value: 0, writable: true });
-    for (let i = 3; i < p.length; i += 4) {
-      const code = dtcCode(p[i], p[i + 1]), s = p[i + 3];
-      if (!(s & FAILED)) { r.skipped++; continue; }
-      r.push({ code, sub: hex([p[i + 2]]), status: s, state: s & 1 ? 'aktivna' : s & 8 ? 'memorisana' : s & 4 ? 'na čekanju' : 'ranija', text: DTC_TEXT[code] || '' });
-    }
+    for (let i = 3; i < p.length; i += 4) { const s = p[i + 3]; if (s & FAILED) r.push(udsDtc(p[i] * 65536 + p[i + 1] * 256 + p[i + 2], s)); else r.skipped++; }
     return r;
+  }
+  // Čitanja sačuvana do verzije 10 imaju isti broj pogrešno zapisan kao P-kod i podtip.
+  function fixOld(d) {
+    const m = /^([PCBU])([0-3])([0-9A-F])([0-9A-F]{2})$/.exec(d.code); if (!m || !/^[0-9A-F]{2}$/.test(d.sub || '') || d.status == null) return d;
+    return udsDtc(('PCBU'.indexOf(m[1]) << 6 | m[2] << 4 | parseInt(m[3], 16)) * 65536 + parseInt(m[4] + d.sub, 16), d.status);
   }
 
   class Car {
@@ -425,5 +434,5 @@
       });
     }
   }
-  root.Karoq = { CARS, parseVagDtcs, parseInstalled, parseLegacy, MODULES, ENGINE, PIDS, DPF, HV, hvValue, Car, CarError, guard, parseFrames, parseDtcs, dtcCode, hex };
+  root.Karoq = { CARS, parseVagDtcs, parseInstalled, parseLegacy, MODULES, ENGINE, PIDS, DPF, HV, hvValue, Car, CarError, guard, parseFrames, parseDtcs, fixOld, dtcCode, hex };
 })(typeof window === 'undefined' ? globalThis : window);

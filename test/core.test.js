@@ -23,7 +23,7 @@ test('VIN, PID-ovi i napon preko simulatora', async () => {
 });
 test('greške, brisanje i ponovno čitanje', async () => {
   const { c } = await car(); const d = await c.dtcs(M('motor'));
-  a.deepEqual(d.map(x => [x.code, x.state]), [['P2463', 'aktivna'], ['P0299', 'memorisana']]);
+  a.deepEqual(d.map(x => [x.code, x.state]), [['4007', 'aktivna'], ['14525', 'memorisana']]);
   await c.clear(M('motor')); a.deepEqual(await c.dtcs(M('motor')), []); a.equal((await c.dtcs(M('elektrika'))).length, 1);
   await a.rejects(c.dtcs(M('mjenjac')), e => e.code === 'NODATA');
 });
@@ -44,7 +44,7 @@ test('odgovor "sačekaj", odbijanje i ponovni pokušaj', async () => {
 });
 test('istovremeni zahtjevi se ne miješaju', async () => {
   const { c } = await car(); const r = await Promise.all([c.dtcs(M('motor')), c.dtcs(M('elektrika')), c.dtcs(M('media')), c.voltage()]);
-  a.deepEqual([r[0].length, r[1][0].code, r[2][0].code, r[3]], [2, 'B1511', 'U0140', 12.5]);
+  a.deepEqual([r[0].length, r[1][0].code, r[2][0].code, r[3]], [2, '204290', '6945', 12.5]);
 });
 test('nakon isteka vremena veza se oporavi', async () => {
   const c = scripted({ ATRV: ['HANG', '12.6V'] });
@@ -137,7 +137,7 @@ test('Superb: visokonaponski moduli se samo čitaju, bez dvostrukih adresa', asy
   for (const id of ['epogon', 'baterija', 'punjac']) { a.ok(SM(id).ro); a.throws(() => K.guard('14FFFFFF', SM(id), true), /dozvoljena/); a.throws(() => K.guard('1003', SM(id), true), /dozvoljena/); }
   a.equal(new Set(S.modules.map(m => m.tx)).size, S.modules.length); a.equal(new Set(S.modules.map(m => m.rx)).size, S.modules.length); a.ok(!K.MODULES.some(m => m.id === 'baterija'));
   const c = new K.Car(K.SimLink(S, 0), () => {}, S); await c.init();
-  a.deepEqual((await c.dtcs(SM('motor'))).map(x => x.code), ['P0420']); a.equal((await c.dtcs(SM('punjac')))[0].code, 'U0111'); await a.rejects(c.clear(SM('punjac')), /samo čita/);
+  a.deepEqual((await c.dtcs(SM('motor'))).map(x => x.code), ['14525']); a.equal((await c.dtcs(SM('punjac')))[0].code, '12583680'); await a.rejects(c.clear(SM('punjac')), /samo čita/);
   const v = []; for (const k of K.HV) v.push(+K.hvValue(k, await c.did(k.did, SM('baterija'))).toFixed(2)); a.deepEqual(v, [62, 352, -8, 22, 3.71, 3.69]);
   await c.clear(SM('motor')); a.deepEqual(await c.dtcs(SM('motor')), []);
 });
@@ -148,9 +148,13 @@ test('Superb: brisanje se odbija u režimu READY i s ugašenim motorom', async (
   const l = K.SimLink(S, 0), sent = [], w = l.write; l.write = x => { sent.push(x.trim()); return w(x); }; const c = new K.Car(l, () => {}, S); await c.init(); c.voltage = async () => 14.2;
   await a.rejects(c.clear(SM('motor')), /READY/); a.ok(!sent.includes('14FFFFFF'));
 });
-test('kodovi koje je modul samo nabrojao, a kvar se nije desio, nisu greške', () => {
-  const list = [[0x04, 0x20, 0, 0x50], [0x01, 0x01, 0, 0x40], [0x01, 0x02, 0, 0x00], [0x01, 0x13, 0, 0x10]].flat();
-  a.deepEqual(K.parseDtcs([0x59, 2, 0xFF, ...list]), []);
-  const r = K.parseDtcs([0x59, 2, 0xFF, ...list, 0x02, 0x99, 0, 0x28, 0x24, 0x63, 0, 0x2F, 0x04, 0x01, 0, 0x04, 0x33, 0x33, 0, 0x20, 0x33, 0x34, 0, 0x01]);
-  a.deepEqual(r.map(x => [x.code, x.state]), [['P0299', 'memorisana'], ['P2463', 'aktivna'], ['P0401', 'na čekanju'], ['P3333', 'ranija'], ['P3334', 'aktivna']]); a.equal(r.skipped, 4);
+test('Superb, stvarno čitanje: VW brojevi, a ne P-kodovi, i nepotvrđeni odvojeni', () => {
+  const p = h => h.match(/../g).map(x => parseInt(x, 16)), r = K.parseDtcs([0x59, 2, 0xFF, ...p('031E0209' + '0040112C' + 'FFFF3408' + '000FA760' + '00EBC202' + '00998020' + '00112250' + '00112200' + '00112240')]);
+  a.deepEqual(r.map(x => [x.code, x.state, x.weak]), [['204290', 'aktivna', false], ['16401', 'memorisana', false], ['16777012', 'memorisana', false], ['4007', 'nepotvrđena', true], ['60354', 'nepotvrđena', true], ['39296', 'nepotvrđena', true]]);
+  a.equal(r.skipped, 3); a.match(r[0].text, /ključu 1/); a.match(r[1].text, /gumama/); a.equal(r[3].text, '');
+});
+test('stara čitanja se prevode, Golf ostaje isti', () => {
+  const f = (code, sub, status) => K.fixOld({ code, sub, status }).code;
+  a.deepEqual([f('P031E', '02', 9), f('U3FFF', '34', 8), f('P1127', '66', 8), f('U2A64', '00', 8), f('U2101', '0C', 8)], ['204290', '16777012', '1124198', '15361024', '14745868']);
+  a.equal(f('P0401', '', undefined), 'P0401'); a.equal(f('01331', '64', 0x64), '01331'); a.equal(f('204290', '', 9), '204290');
 });

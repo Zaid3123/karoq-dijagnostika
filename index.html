@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="bs"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="verzija" content="10">
+<meta name="verzija" content="11">
 <title>Auto dijagnostika</title>
 <meta name="claude:search" content="Car diagnostics app for a Skoda Karoq and a VW Golf 5, in Bosnian. It connects to a Bluetooth OBD adapter or a built-in simulator, reads and clears fault codes, shows live engine data and keeps a history. Cobalt blue screen with a 3D car you can turn, whose modules light up. Also: OBD2 scanner, OBDeleven-style tool.">
 <style>
@@ -31,7 +31,7 @@ main section{padding:16px 0}
 .mod{background:var(--soft);border-radius:10px;padding:9px 11px}.mod>div:first-child{display:grid;gap:1px;align-content:start}.mod>div:first-child>span{font-size:14px}
 .mod.hit{grid-column:1/-1;background:none;border:1.5px solid var(--red);padding:12px}.mod.hit>div:first-child{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.mod.hit h3{font-size:16px}.mod.hit>div:first-child>span{font-weight:650}
 .bad{color:var(--red)}.good{color:var(--ok)}.dtc{margin-top:8px;padding:9px 12px;background:var(--soft);border-radius:8px}.dtc b{font-size:17px;margin-right:8px}
-.dtc span{font-size:14px;white-space:nowrap}
+.wk{border:0;padding:8px 0 0;font-size:14px}.wk p{margin-top:4px;overflow-wrap:anywhere}.dtc span{font-size:14px;white-space:nowrap}
 #gauges{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 8px}.g{background:var(--soft);border-radius:12px;padding:10px 12px 12px;text-align:center;position:relative}.g svg{display:block;width:100%;max-width:190px;margin:2px auto 0}.g div{margin-top:-52px}.g strong{display:block;font-size:clamp(24px,7.4vw,42px);line-height:1.05;font-variant-numeric:tabular-nums}
 .v{background:var(--soft);border-radius:10px;padding:9px 11px;display:grid;align-content:space-between;gap:3px}.v>div{font-size:14px;line-height:1.3}.v strong{font-size:20px;line-height:1.2;font-variant-numeric:tabular-nums}.v small{font-size:13px;color:var(--mut);display:block}.v svg{width:100%;height:26px}
 #recInfo.on{background:var(--soft);border-radius:10px;padding:12px;color:var(--ink);font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
@@ -67,5 +67,5 @@ dialog{border:0;border-radius:16px;padding:22px;width:min(420px,calc(100vw - 32p
 </main>
 <nav><div role="tablist"><button role="tab" id="n0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 20h18.4zM12 10v4.5M12 17.4v.1"/></svg>Greške</button><button role="tab" id="n1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.5a9 9 0 1 1 16 0M12 14l4-5"/></svg>Uživo</button><button role="tab" id="n2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18.5 7H20M4 17h1.5M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>Funkcije</button><button role="tab" id="n3"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5M12 8v4.5l3 1.8"/></svg>Historija</button></div></nav>
 <dialog id="dlg" aria-labelledby="dT"><h2 id="dT"></h2><p id="dP"></p><div class="row"><button class="go" id="dY"></button><button id="dN">Odustani</button></div></dialog>
-<script src="three.min.js?v=10"></script><script src="core.js?v=10"></script><script src="sim.js?v=10"></script><script src="ble.js?v=10"></script><script src="car3d.js?v=10"></script><script src="ride.js?v=10"></script><script src="app.js?v=10"></script>
+<script src="three.min.js?v=11"></script><script src="core.js?v=11"></script><script src="sim.js?v=11"></script><script src="ble.js?v=11"></script><script src="car3d.js?v=11"></script><script src="ride.js?v=11"></script><script src="app.js?v=11"></script>
 </body></html>
