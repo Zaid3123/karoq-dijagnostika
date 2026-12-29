@@ -10,3 +10,4 @@ Web aplikacija za Škodu Karoq 2018 1.6 TDI i VW Golf 5 2005 1.9 TDI: greške, p
 
 Na iPhoneu radi u pregledniku Bluefy, preko HTTPS adrese. Kočnice, airbag, volan, radar i kamera su samo za čitanje.
 Adrese modula i DPF podaci još nisu provjereni na pravom autu.
+- Kod svake objave povećaj broj verzije u `index.html` (meta i `?v=`) i u `car3d.js`; telefon tada sam povuče novu verziju

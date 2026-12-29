@@ -272,4 +272,11 @@ try { view = Car3D.create($('car'), id => { const m = MODULES.find(x => x.id ===
 if (!view) $('car').hidden = true;
 go(0); setCar(prof.id); drawHist(); drawRides();
 { const r = store.get('ride.cur', null); del1('ride.cur'); if (r && r.rows && r.rows.length > 4 && !rides.some(x => x.t === r.t)) { msg('Zadnje snimanje je bilo prekinuto. ' + keepRide(r)); $('ride').hidden = true; } }
+// Pregledač zna zadržati staru kopiju: uporedi se sa serverom i jednom osvježi, ali nikad dok radi veza s autom.
+const VER = document.querySelector('meta[name=verzija]').content; $('ver').textContent = 'Verzija aplikacije: ' + VER;
+if (location.protocol.startsWith('http')) fetch(location.pathname, { cache: 'no-cache' }).then(r => r.ok ? r.text() : '').then(t => {
+  const m = /name="verzija" content="(\d+)"/.exec(t); if (!m || +m[1] <= +VER) return;
+  if (car || busy || sessionStorage.getItem('karoq.osvjezeno') === m[1]) { msg('Postoji nova verzija aplikacije. Zatvori stranicu i otvori je ponovo.'); return; }
+  sessionStorage.setItem('karoq.osvjezeno', m[1]); location.reload();
+}).catch(() => { /* bez interneta aplikacija radi dalje */ });
 }

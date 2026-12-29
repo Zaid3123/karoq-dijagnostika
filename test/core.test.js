@@ -128,3 +128,7 @@ test('vožnja: sažetak, prekidi, opterećenje i izvoz', () => {
   const c = R.csv(r).split('\n'); a.equal(c.length, 6); a.equal(c[3], '2,0;2400;36;218;1,20;70,0;95;80;22'); a.equal(c[4], '60,0;2600;72;;;;85;85;25');
   a.equal(R.summary({ baro: 100, rows: [] }).boost, null);
 });
+test('svi fajlovi nose istu verziju', () => {
+  const fs = require('node:fs'), d = require('node:path').join(__dirname, '..') + '/', h = fs.readFileSync(d + 'index.html', 'utf8'), v = /name="verzija" content="(\d+)"/.exec(h)[1];
+  const s = [...h.matchAll(/<script src="([^"]+)"/g)].map(x => x[1]); a.ok(s.length >= 7 && s.every(x => x.endsWith('.js?v=' + v))); a.ok(fs.readFileSync(d + 'car3d.js', 'utf8').includes(".js?v=" + v + "'"));
+});
